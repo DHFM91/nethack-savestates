@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NetHack Savestates</title>
+<meta name="description" content="A local, in-browser checkpoint tool for NetHack 5.0 saves. Save-split a game segmented-speedrun style. Unofficial and mostly untested.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 rx=%2210%22 fill=%22%23050a07%22/%3E%3Ctext x=%2232%22 y=%2246%22 font-family=%22monospace%22 font-size=%2244%22 font-weight=%22bold%22 text-anchor=%22middle%22 fill=%22%2346c86e%22%3E@%3C/text%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#050a07; --panel:#0b1510; --line:#1f3a2a; --green:#46c86e; --dim:#7fa38b; --text:#d8eadd; --warn:#ffb347; --bad:#ff6b6b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 "Segoe UI", system-ui, sans-serif; }
+  header { padding:18px 24px 10px; border-bottom:1px solid var(--line); }
+  h1 { margin:0; font:700 26px Consolas, "DejaVu Sans Mono", monospace; color:var(--green); letter-spacing:.5px; }
+  header p { margin:4px 0 0; color:var(--dim); }
+  main { padding:18px 24px 40px; max-width:1400px; }
+  .row { display:flex; flex-wrap:wrap; gap:14px; margin-bottom:16px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px 16px; flex:1 1 300px; }
+  .panel h2 { margin:0 0 8px; font:600 14px Consolas, monospace; color:var(--green); text-transform:uppercase; letter-spacing:1px; }
+  .status { font-family:Consolas, monospace; font-size:13px; color:var(--dim); word-break:break-all; min-height:1.4em; }
+  .ok { color:var(--green); } .warn { color:var(--warn); } .bad { color:var(--bad); }
+  button { background:#12301f; color:var(--text); border:1px solid #2c5a3e; border-radius:6px; padding:7px 12px; font:inherit; cursor:pointer; }
+  button:hover { background:#18402a; }
+  button.primary { background:#1d6b3c; border-color:#2f9a58; }
+  button.danger { background:#3a1414; border-color:#7a2a2a; }
+  button:disabled { opacity:.45; cursor:default; }
+  input[type=text] { background:#07110b; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:13px Consolas, monospace; width:100%; }
+  label { display:block; font-size:13px; color:var(--dim); margin:8px 0 4px; }
+  .hint { font-size:12.5px; color:var(--dim); margin-top:6px; }
+  code { font-family:Consolas, monospace; color:var(--green); }
+  #live { width:100%; max-height:180px; object-fit:contain; background:#000; border:1px solid var(--line); border-radius:6px; display:none; margin-top:8px; }
+  #grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:14px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; overflow:hidden; display:flex; flex-direction:column; }
+  .card.latest { border-color:var(--green); }
+  .shot { width:100%; aspect-ratio:16/9; background:#000; object-fit:contain; display:block; }
+  .noshot { width:100%; aspect-ratio:16/9; display:flex; align-items:center; justify-content:center; color:#33503f; font:13px Consolas, monospace; background:#020503; }
+  .card .body { padding:10px 12px 12px; display:flex; flex-direction:column; gap:6px; flex:1; }
+  .card .top { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+  .card .num { font:700 18px Consolas, monospace; color:var(--green); }
+  .card .meta { font:12px Consolas, monospace; color:var(--dim); }
+  .card .actions { display:flex; gap:8px; margin-top:auto; }
+  .card .actions button { flex:1; }
+  #files { font:12px Consolas, monospace; color:var(--dim); max-height:150px; overflow:auto; margin-top:6px; }
+  #files div.match { color:var(--green); }
+  #toast { position:fixed; right:18px; bottom:18px; background:#12301f; border:1px solid var(--green); color:var(--text); padding:10px 14px; border-radius:8px; max-width:420px; display:none; z-index:9; }
+  .empty { color:var(--dim); padding:30px; text-align:center; border:1px dashed var(--line); border-radius:8px; }
+  .toolbar { display:flex; gap:10px; align-items:center; margin:6px 0 12px; flex-wrap:wrap; }
+  .notice { background:#2a2108; border:1px solid #6b5418; color:#f3e3b5; border-radius:8px; padding:12px 16px; margin-bottom:16px; font-size:14px; }
+  .notice b { color:#ffd166; }
+  .setup ol { margin:6px 0 0; padding-left:20px; color:var(--text); font-size:14px; }
+  .setup li { margin-bottom:6px; }
+  pre.line { background:#07110b; border:1px solid var(--line); border-radius:6px; padding:8px 10px; font:13px Consolas, monospace; color:var(--green); overflow-x:auto; margin:6px 0; }
+  header .links { margin-top:8px; font-size:13px; }
+  header .links a, footer a { color:var(--green); }
+  footer { padding:18px 24px 30px; color:var(--dim); font-size:13px; border-top:1px solid var(--line); }
+  .toolbar h2 { margin:0 auto 0 0; font:600 16px Consolas, monospace; color:var(--green); }
+</style>
+</head>
+<body>
+<header>
+  <h1>NetHack Savestates</h1>
+  <p>Checkpoints your NetHack save file every time you save, with a screenshot, so you can go back to any point and save-split a game segmented-speedrun style.</p>
+  <div class="links"><a href="https://davidfeuling.com/">&larr; davidfeuling.com</a> &nbsp;·&nbsp; <a href="https://github.com/DHFM91/nethack-savestates#readme" target="_blank" rel="noopener">README and source on GitHub</a></div>
+</header>
+<main>
+  <div class="notice">
+    <b>Heads up:</b> this is an unofficial hobby tool, vibecoded with AI-assisted coding and mostly untested. It is not affiliated with or endorsed by the NetHack DevTeam. It runs entirely in your browser on your own computer: nothing is uploaded, and your saves and checkpoints stay in folders you choose. It copies and overwrites save files, so keep your own backups. Use it at your own risk. It is meant for your own local single-player games only, not public servers or tournaments.
+  </div>
+
+  <div class="panel setup" style="margin-bottom:16px">
+    <h2>One-time setup (NetHack 5.0 on Windows)</h2>
+    <ol>
+      <li>Chrome and Edge will not let a web page open folders inside <code>AppData</code>, which is where NetHack 5.0 saves by default. So first point NetHack's saves at a normal folder. Make an empty folder, for example <code>C:\Games\NetHack Savestates\Saves</code>, and another next to it called <code>Checkpoints</code>.</li>
+      <li>Run NetHack once so it creates its system settings file, then open <code>C:\ProgramData\NetHack\5.0\sysconf</code> in Notepad (run Notepad as administrator if Windows will not let you save). Find the line <code>#SAVEDIR=...</code> and add this line under it, using your own Saves folder:
+        <pre class="line">SAVEDIR=C:\Games\NetHack Savestates\Saves</pre>
+        Save the file. Not sure where your files are? Run <code>NetHack.exe --showpaths</code>.</li>
+      <li>Start NetHack, play, and press <code>S</code> once so a save file shows up in the Saves folder.</li>
+      <li>On this page, choose the Saves folder as the save folder and the Checkpoints folder as the checkpoint folder. Chrome remembers them next time.</li>
+    </ol>
+  </div>
+  <div id="unsupported" class="panel bad" style="display:none;margin-bottom:16px">
+    This page needs Chrome or Microsoft Edge on a computer. Open it in one of those.
+  </div>
+
+  <div class="row">
+    <div class="panel">
+      <h2>1. NetHack save folder</h2>
+      <button id="pickSave" class="primary">Choose save folder</button>
+      <div class="status" id="saveStatus">Not chosen.</div>
+      <div class="hint">The folder NetHack writes its save file to: the SAVEDIR folder from the setup steps above.</div>
+    </div>
+    <div class="panel">
+      <h2>2. Checkpoint folder</h2>
+      <button id="pickCp" class="primary">Choose checkpoint folder</button>
+      <div class="status" id="cpStatus">Not chosen.</div>
+      <div class="hint">Any empty folder that is not the save folder. Every checkpoint is a normal folder of files in here, so you can back it up or browse it yourself.</div>
+    </div>
+    <div class="panel">
+      <h2>3. Screenshots (optional)</h2>
+      <button id="pickWin">Choose NetHack window</button>
+      <button id="stopWin" disabled>Stop</button>
+      <div class="status" id="winStatus">Not capturing. Checkpoints will have no picture.</div>
+      <video id="live" muted playsinline></video>
+      <div class="hint">Pick the NetHack window when Chrome asks. Each checkpoint keeps the picture from just before you saved, at full size (screenshot-full.png) for thumbnails, plus a smaller preview. Re-pick it each time you relaunch NetHack.</div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="panel" style="flex:2 1 500px">
+      <h2>Watching</h2>
+      <div class="status" id="watchStatus">Choose both folders to start.</div>
+      <label for="pattern">Save file name contains (regular expression)</label>
+      <input type="text" id="pattern" value="saved-game|\.sav$|savedgame">
+      <div class="hint">Files in the save folder (and its <code>save</code> subfolder) that match are treated as save files. Matches show in green below.</div>
+      <div id="files"></div>
+    </div>
+    <div class="panel">
+      <h2>How to use</h2>
+      <div class="hint" style="margin:0">
+        Play normally. When you want a checkpoint, press <code>S</code> in NetHack and confirm. NetHack saves and closes, and a new checkpoint appears below.<br><br>
+        To go back: <b>close NetHack first</b>, click <b>Restore</b> on a checkpoint, then start NetHack and enter the same character name.<br><br>
+        Your save is only checkpointed when you press <code>S</code>, so save before anything risky.
+      </div>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <h2 id="countLabel">Checkpoints</h2>
+    <button id="snapNow" disabled>Checkpoint current save now</button>
+    <button id="reconnect" style="display:none" class="primary">Reconnect folders</button>
+  </div>
+  <div id="grid"></div>
+</main>
+<footer>
+  NetHack Savestates is an unofficial fan-made tool by David Feuling. NetHack is by the NetHack DevTeam (<a href="https://www.nethack.org/" target="_blank" rel="noopener">nethack.org</a>). Provided as is, with no warranty. <a href="https://davidfeuling.com/">davidfeuling.com</a>
+</footer>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const POLL_MS = 1500;
+const STABLE_MS = 1200;
+const FRAME_MS = 1000;
+const FRAME_KEEP = 6;
+const INDEX_FILE = "savestates-index.json";
+
+let saveDir = null, cpDir = null;
+let index = [];
+let known = new Map();      // key -> {size, lastModified}
+let pending = new Map();    // key -> {size, lastModified, since}
+let primed = false;
+let busy = false;
+let stream = null, frames = [];
+let objectUrls = [];
+
+// ---------- small helpers ----------
+function toast(msg, ms = 4000) {
+  const t = $("toast"); t.textContent = msg; t.style.display = "block";
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.style.display = "none"), ms);
+}
+function setStatus(id, text, cls = "") { const el = $(id); el.textContent = text; el.className = "status " + cls; }
+function fmtSize(n) { return n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(2) + " MB"; }
+function fmtTime(ms) { return new Date(ms).toLocaleString(); }
+function getPattern() {
+  try { return new RegExp($("pattern").value, "i"); } catch { return /saved-game|\.sav$|savedgame/i; }
+}
+async function sameBytes(a, b) {
+  if (a.size !== b.size) return false;
+  const [x, y] = await Promise.all([a.arrayBuffer(), b.arrayBuffer()]);
+  const u = new Uint8Array(x), v = new Uint8Array(y);
+  for (let i = 0; i < u.length; i++) if (u[i] !== v[i]) return false;
+  return true;
+}
+
+// ---------- remembered folders (IndexedDB) ----------
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open("nethack-savestates", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv");
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function idbSet(k, v) {
+  try { const db = await idb(); await new Promise((res, rej) => { const tx = db.transaction("kv", "readwrite"); tx.objectStore("kv").put(v, k); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); } catch {}
+}
+async function idbGet(k) {
+  try { const db = await idb(); return await new Promise((res) => { const r = db.transaction("kv").objectStore("kv").get(k); r.onsuccess = () => res(r.result); r.onerror = () => res(undefined); }); } catch { return undefined; }
+}
+async function hasPermission(handle, ask) {
+  const opts = { mode: "readwrite" };
+  if ((await handle.queryPermission(opts)) === "granted") return true;
+  if (ask && (await handle.requestPermission(opts)) === "granted") return true;
+  return false;
+}
+
+// ---------- file system ----------
+async function writeFile(dir, name, data) {
+  const fh = await dir.getFileHandle(name, { create: true });
+  const w = await fh.createWritable();
+  await w.write(data); await w.close();
+}
+async function readText(dir, name) {
+  try { return await (await (await dir.getFileHandle(name)).getFile()).text(); } catch { return null; }
+}
+async function listCandidates() {
+  // Files in the save folder, plus one level of subfolders named "save".
+  const out = [];
+  for await (const [name, h] of saveDir.entries()) {
+    if (h.kind === "file") out.push({ path: [name], handle: h });
+    else if (h.kind === "directory" && name.toLowerCase() === "save") {
+      for await (const [n2, h2] of h.entries()) if (h2.kind === "file") out.push({ path: [name, n2], handle: h2 });
+    }
+  }
+  return out;
+}
+async function dirFor(path, create) {
+  let d = saveDir;
+  for (const part of path.slice(0, -1)) d = await d.getDirectoryHandle(part, { create });
+  return d;
+}
+
+// ---------- index ----------
+async function loadIndex() {
+  const txt = await readText(cpDir, INDEX_FILE);
+  index = [];
+  if (txt) { try { index = JSON.parse(txt); } catch { toast("The checkpoint list file is damaged. Starting a new list."); } }
+}
+async function saveIndex() { await writeFile(cpDir, INDEX_FILE, JSON.stringify(index, null, 2)); }
+
+// ---------- screenshots ----------
+async function pickWindow() {
+  try {
+    stopWindow();
+    stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 2 }, audio: false });
+    const v = $("live"); v.srcObject = stream; v.style.display = "block"; await v.play();
+    const track = stream.getVideoTracks()[0];
+    track.addEventListener("ended", () => { stopWindow(); setStatus("winStatus", "Window closed. Choose it again after you relaunch NetHack.", "warn"); });
+    setStatus("winStatus", "Capturing: " + (track.label || "window"), "ok");
+    $("stopWin").disabled = false;
+  } catch (e) { setStatus("winStatus", "No window chosen.", "warn"); }
+}
+function stopWindow() {
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null; $("live").style.display = "none"; $("stopWin").disabled = true;
+  frames.forEach((f) => f.bmp.close && f.bmp.close()); frames = [];
+  setStatus("winStatus", "Not capturing. Checkpoints will have no picture.");
+}
+async function grabFrame() {
+  const v = $("live");
+  if (!stream || v.readyState < 2 || !v.videoWidth) return;
+  try {
+    const bmp = await createImageBitmap(v);
+    frames.push({ t: Date.now(), bmp });
+    while (frames.length > FRAME_KEEP) { const f = frames.shift(); f.bmp.close && f.bmp.close(); }
+  } catch {}
+}
+async function frameBefore(t) {
+  // Saving closes NetHack, so use the newest picture taken a moment before the save appeared.
+  let pick = null;
+  for (const f of frames) if (f.t <= t - 1500) pick = f;
+  if (!pick) pick = frames[0];
+  if (!pick) return null;
+  const toPng = async (w) => {
+    const h = Math.round(pick.bmp.height * w / pick.bmp.width);
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    c.getContext("2d").drawImage(pick.bmp, 0, 0, w, h);
+    return await new Promise((res) => c.toBlob(res, "image/png"));
+  };
+  // Full-size copy for thumbnails and video, plus a smaller preview for this page.
+  const full = await toPng(pick.bmp.width);
+  const preview = pick.bmp.width > 1280 ? await toPng(1280) : full;
+  return { full, preview, width: pick.bmp.width, height: pick.bmp.height };
+}
+
+// ---------- checkpoints ----------
+async function makeCheckpoint(cand, file, reason, detectedAt) {
+  const id = Date.now();
+  const folder = await cpDir.getDirectoryHandle("cp-" + id, { create: true });
+  const saveName = cand.path[cand.path.length - 1];
+  await writeFile(folder, saveName, file);
+  let hasShot = false, shotSize = "";
+  const shot = await frameBefore(detectedAt || id);
+  if (shot) {
+    await writeFile(folder, "screenshot.png", shot.preview);
+    await writeFile(folder, "screenshot-full.png", shot.full);
+    hasShot = true; shotSize = shot.width + "x" + shot.height;
+  }
+  const num = index.reduce((m, c) => Math.max(m, c.num), 0) + 1;
+  index.push({ id, num, folder: "cp-" + id, saveName, relPath: cand.path, size: file.size, savedAt: file.lastModified, createdAt: id, note: reason || "", hasShot, shotSize });
+  await saveIndex();
+  render();
+  toast("Checkpoint " + num + " saved" + (hasShot ? " with screenshot." : "."));
+}
+
+async function poll() {
+  if (!saveDir || !cpDir || busy) return;
+  busy = true;
+  try {
+    const re = getPattern();
+    const cands = await listCandidates();
+    const lines = [];
+    const seen = new Set();
+    for (const c of cands) {
+      const key = c.path.join("/");
+      let f; try { f = await c.handle.getFile(); } catch { continue; }
+      const match = re.test(c.path[c.path.length - 1]);
+      lines.push(`<div class="${match ? "match" : ""}">${escapeHtml(key)} — ${fmtSize(f.size)} — ${fmtTime(f.lastModified)}</div>`);
+      if (!match) continue;
+      seen.add(key);
+      const prev = known.get(key);
+      const changed = !prev || prev.size !== f.size || prev.lastModified !== f.lastModified;
+      if (!primed) { known.set(key, { size: f.size, lastModified: f.lastModified }); continue; }
+      if (!changed || f.size === 0) { pending.delete(key); continue; }
+      // Wait until the file has stopped changing before copying it.
+      const p = pending.get(key);
+      if (!p || p.size !== f.size || p.lastModified !== f.lastModified) { pending.set(key, { size: f.size, lastModified: f.lastModified, since: Date.now() }); continue; }
+      if (Date.now() - p.since < STABLE_MS) continue;
+      pending.delete(key);
+      known.set(key, { size: f.size, lastModified: f.lastModified });
+      await makeCheckpoint(c, f, "", p.since);
+    }
+    for (const k of [...known.keys()]) if (!seen.has(k)) known.delete(k); // NetHack deletes the save when it loads it
+    primed = true;
+    $("files").innerHTML = lines.length ? lines.join("") : "<div>The folder is empty. Save a game in NetHack (press S) and it will show up here.</div>";
+    const matches = [...seen];
+    setStatus("watchStatus", matches.length ? "Watching. Current save file: " + matches.join(", ") : "Watching. No save file right now (normal while a game is being played).", "ok");
+  } catch (e) {
+    setStatus("watchStatus", "Lost access to a folder. Click Reconnect folders. (" + e.message + ")", "bad");
+    $("reconnect").style.display = "";
+  } finally { busy = false; }
+}
+
+async function snapNow() {
+  const re = getPattern();
+  const cands = (await listCandidates()).filter((c) => re.test(c.path[c.path.length - 1]));
+  if (!cands.length) { toast("There is no save file right now. Press S in NetHack first."); return; }
+  for (const c of cands) { const f = await c.handle.getFile(); await makeCheckpoint(c, f, "Manual", Date.now()); known.set(c.path.join("/"), { size: f.size, lastModified: f.lastModified }); }
+}
+
+async function restore(cp) {
+  if (!confirm(`Restore checkpoint ${cp.num}?\n\nClose NetHack completely before you continue. Then start NetHack and use the same character name to load it.`)) return;
+  while (busy) await new Promise((r) => setTimeout(r, 100));
+  busy = true;
+  try {
+    const folder = await cpDir.getDirectoryHandle(cp.folder);
+    const src = await (await folder.getFileHandle(cp.saveName)).getFile();
+    const targetDir = await dirFor(cp.relPath, true);
+    const targetName = cp.relPath[cp.relPath.length - 1];
+    // If a different save is sitting there, keep a copy of it first so nothing is lost.
+    try {
+      const existing = await (await targetDir.getFileHandle(targetName)).getFile();
+      if (existing.size > 0 && !(await sameBytes(existing, src))) {
+        await makeCheckpoint({ path: cp.relPath }, existing, "Backup made before restoring " + cp.num, Date.now());
+      }
+    } catch {}
+    await writeFile(targetDir, targetName, src);
+    const f = await (await targetDir.getFileHandle(targetName)).getFile();
+    known.set(cp.relPath.join("/"), { size: f.size, lastModified: f.lastModified });
+    pending.delete(cp.relPath.join("/"));
+    toast("Checkpoint " + cp.num + " restored. Start NetHack and enter the same name.", 6000);
+  } catch (e) { toast("Restore failed: " + e.message, 7000); }
+  finally { busy = false; }
+}
+
+async function remove(cp) {
+  if (!confirm(`Delete checkpoint ${cp.num}? This removes its save copy and screenshot from the checkpoint folder.`)) return;
+  try { await cpDir.removeEntry(cp.folder, { recursive: true }); } catch {}
+  index = index.filter((c) => c.id !== cp.id);
+  await saveIndex(); render();
+}
+
+async function openFull(cp) {
+  try {
+    const folder = await cpDir.getDirectoryHandle(cp.folder);
+    let fh; try { fh = await folder.getFileHandle("screenshot-full.png"); } catch { fh = await folder.getFileHandle("screenshot.png"); }
+    window.open(URL.createObjectURL(await fh.getFile()), "_blank");
+  } catch (e) { toast("Could not open the screenshot: " + e.message); }
+}
+
+// ---------- rendering ----------
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+async function render() {
+  objectUrls.forEach(URL.revokeObjectURL); objectUrls = [];
+  const grid = $("grid"); grid.innerHTML = "";
+  $("countLabel").textContent = "Checkpoints (" + index.length + ")";
+  if (!index.length) { grid.innerHTML = '<div class="empty">No checkpoints yet. Press S in NetHack to save, and one will appear here.</div>'; return; }
+  const sorted = [...index].sort((a, b) => b.num - a.num);
+  for (const cp of sorted) {
+    const card = document.createElement("div");
+    card.className = "card" + (cp === sorted[0] ? " latest" : "");
+    let shotHtml = '<div class="noshot">no screenshot</div>';
+    if (cp.hasShot) {
+      try {
+        const folder = await cpDir.getDirectoryHandle(cp.folder);
+        const blob = await (await folder.getFileHandle("screenshot.png")).getFile();
+        const url = URL.createObjectURL(blob); objectUrls.push(url);
+        shotHtml = `<img class="shot" src="${url}" alt="Checkpoint ${cp.num}">`;
+      } catch {}
+    }
+    card.innerHTML = `${shotHtml}
+      <div class="body">
+        <div class="top"><span class="num">#${cp.num}</span><span class="meta">${escapeHtml(fmtTime(cp.createdAt))}</span></div>
+        <input type="text" placeholder="Add a note (e.g. before Sokoban)" value="${escapeHtml(cp.note || "")}">
+        <div class="meta">${escapeHtml(cp.saveName)} · ${fmtSize(cp.size)}${cp.shotSize ? " · " + cp.shotSize + " screenshot" : ""}</div>
+        <div class="actions"><button class="primary">Restore</button>${cp.hasShot ? '<button class="full">Full size</button>' : ""}<button class="danger">Delete</button></div>
+      </div>`;
+    card.querySelector("button.primary").onclick = () => restore(cp);
+    card.querySelector("button.danger").onclick = () => remove(cp);
+    const fullBtn = card.querySelector("button.full");
+    if (fullBtn) fullBtn.onclick = () => openFull(cp);
+    const note = card.querySelector("input");
+    note.onchange = async () => { cp.note = note.value; await saveIndex(); };
+    grid.appendChild(card);
+  }
+}
+
+// ---------- setup ----------
+async function ready() {
+  const both = !!(saveDir && cpDir);
+  $("snapNow").disabled = !both;
+  if (both) { await loadIndex(); primed = false; known.clear(); pending.clear(); render(); poll(); }
+}
+async function pickSave() {
+  try {
+    saveDir = await window.showDirectoryPicker({ id: "nethack-save", mode: "readwrite" });
+    await idbSet("saveDir", saveDir);
+    setStatus("saveStatus", "Using folder: " + saveDir.name, "ok"); ready();
+  } catch {}
+}
+async function pickCp() {
+  try {
+    const d = await window.showDirectoryPicker({ id: "nethack-cp", mode: "readwrite", startIn: "documents" });
+    if (saveDir && (await d.isSameEntry(saveDir))) { toast("Pick a different folder from the save folder."); return; }
+    cpDir = d; await idbSet("cpDir", cpDir);
+    setStatus("cpStatus", "Using folder: " + cpDir.name, "ok"); ready();
+  } catch {}
+}
+async function reconnect() {
+  const s = await idbGet("saveDir"), c = await idbGet("cpDir");
+  if (s && (await hasPermission(s, true))) { saveDir = s; setStatus("saveStatus", "Using folder: " + s.name, "ok"); }
+  if (c && (await hasPermission(c, true))) { cpDir = c; setStatus("cpStatus", "Using folder: " + c.name, "ok"); }
+  if (saveDir && cpDir) $("reconnect").style.display = "none";
+  ready();
+}
+async function init() {
+  if (!("showDirectoryPicker" in window)) { $("unsupported").style.display = "block"; document.querySelectorAll("button").forEach((b) => (b.disabled = true)); return; }
+  try { const p = localStorage.getItem("nhss-pattern"); if (p) $("pattern").value = p; } catch {}
+  $("pattern").onchange = () => { try { localStorage.setItem("nhss-pattern", $("pattern").value); } catch {} primed = false; known.clear(); };
+  $("pickSave").onclick = pickSave; $("pickCp").onclick = pickCp;
+  $("pickWin").onclick = pickWindow; $("stopWin").onclick = stopWindow;
+  $("snapNow").onclick = snapNow; $("reconnect").onclick = reconnect;
+  const s = await idbGet("saveDir"), c = await idbGet("cpDir");
+  if (s || c) {
+    let auto = true;
+    if (s) { if (await hasPermission(s, false)) { saveDir = s; setStatus("saveStatus", "Using folder: " + s.name, "ok"); } else auto = false; }
+    if (c) { if (await hasPermission(c, false)) { cpDir = c; setStatus("cpStatus", "Using folder: " + c.name, "ok"); } else auto = false; }
+    if (!auto) { $("reconnect").style.display = ""; setStatus("watchStatus", "Click Reconnect folders to pick up where you left off.", "warn"); }
+    ready();
+  } else render();
+  setInterval(poll, POLL_MS);
+  setInterval(grabFrame, FRAME_MS);
+}
+init();
+</script>
+<script src="/visits.js" async></script>
+</body>
+</html>
