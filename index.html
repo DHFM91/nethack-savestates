@@ -97,11 +97,21 @@
     </div>
     <div class="panel">
       <h2>3. Screenshots (optional)</h2>
-      <button id="pickWin">Choose NetHack window</button>
+      <div class="hint" style="margin:0 0 6px"><b>Automatic, from OBS:</b> takes screenshots straight from your OBS capture source, with nothing to pick. Needs OBS open with its WebSocket server turned on (OBS: Tools &rarr; WebSocket Server Settings).</div>
+      <label for="obsSource">OBS source name</label>
+      <input type="text" id="obsSource" value="NetHack">
+      <label for="obsPass">OBS WebSocket password (blank if none)</label>
+      <input type="text" id="obsPass" value="" autocomplete="off">
+      <label for="obsUrl">OBS WebSocket address</label>
+      <input type="text" id="obsUrl" value="ws://127.0.0.1:4455">
+      <div style="margin-top:8px"><button id="obsOn" class="primary">Use OBS screenshots</button> <button id="obsOff" disabled>Turn off</button></div>
+      <div class="status" id="obsStatus">OBS screenshots are off.</div>
+      <div class="hint" style="margin:12px 0 6px"><b>Or pick manually:</b> choose a window or your entire screen. Picking <i>Entire Screen</i> keeps working when NetHack restarts.</div>
+      <button id="pickWin">Choose window or screen</button>
       <button id="stopWin" disabled>Stop</button>
       <div class="status" id="winStatus">Not capturing. Checkpoints will have no picture.</div>
       <video id="live" muted playsinline></video>
-      <div class="hint">Pick the NetHack window when Chrome asks. Each checkpoint keeps the picture from just before you saved, at full size (screenshot-full.png) for thumbnails, plus a smaller preview. Re-pick it each time you relaunch NetHack.</div>
+      <div class="hint">Each checkpoint keeps the picture from just before you saved, at full size (screenshot-full.png) plus a smaller preview. A picked window has to be picked again when NetHack restarts; OBS and Entire Screen do not.</div>
     </div>
   </div>
 
@@ -227,6 +237,117 @@ async function loadIndex() {
   if (txt) { try { index = JSON.parse(txt); } catch { toast("The checkpoint list file is damaged. Starting a new list."); } }
 }
 async function saveIndex() { await writeFile(cpDir, INDEX_FILE, JSON.stringify(index, null, 2)); }
+// Drop checkpoints whose folder was deleted outside this page (for example in File Explorer).
+async function pruneMissing() {
+  if (!cpDir || !index.length) return;
+  const keep = [];
+  for (const cp of index) {
+    try { await cpDir.getDirectoryHandle(cp.folder); keep.push(cp); } catch {}
+  }
+  if (keep.length !== index.length) {
+    const gone = index.length - keep.length;
+    index = keep; await saveIndex(); render();
+    toast(gone + " checkpoint" + (gone === 1 ? "" : "s") + " removed from the list because the folder no longer exists.");
+  }
+}
+
+// ---------- OBS screenshots (obs-websocket v5) ----------
+let obs = { ws: null, ready: false, wanted: false, nextId: 1, pending: new Map(), frames: [], timer: null, retry: null };
+function obsSettings() {
+  return { url: $("obsUrl").value.trim() || "ws://127.0.0.1:4455", pass: $("obsPass").value, source: $("obsSource").value.trim() || "NetHack" };
+}
+async function sha256b64(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  let bin = ""; new Uint8Array(buf).forEach((b) => (bin += String.fromCharCode(b)));
+  return btoa(bin);
+}
+function obsRequest(type, data) {
+  return new Promise((resolve, reject) => {
+    if (!obs.ws || !obs.ready) return reject(new Error("not connected"));
+    const id = "r" + obs.nextId++;
+    obs.pending.set(id, { resolve, reject });
+    obs.ws.send(JSON.stringify({ op: 6, d: { requestType: type, requestId: id, requestData: data } }));
+    setTimeout(() => { if (obs.pending.has(id)) { obs.pending.delete(id); reject(new Error("timeout")); } }, 4000);
+  });
+}
+function obsConnect() {
+  if (obs.ws) return;
+  const cfg = obsSettings();
+  let ws;
+  try { ws = new WebSocket(cfg.url, "obswebsocket.json"); } catch (e) { setStatus("obsStatus", "Could not open " + cfg.url, "bad"); return obsScheduleRetry(); }
+  obs.ws = ws; obs.ready = false;
+  setStatus("obsStatus", "Connecting to OBS...", "warn");
+  ws.onmessage = async (ev) => {
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.op === 0) {
+      const ident = { rpcVersion: 1, eventSubscriptions: 0 };
+      if (m.d.authentication) {
+        if (!cfg.pass) { setStatus("obsStatus", "OBS wants a password. Type it above, then click Use OBS screenshots again.", "bad"); obs.wanted = false; ws.close(); return; }
+        const secret = await sha256b64(cfg.pass + m.d.authentication.salt);
+        ident.authentication = await sha256b64(secret + m.d.authentication.challenge);
+      }
+      ws.send(JSON.stringify({ op: 1, d: ident }));
+    } else if (m.op === 2) {
+      obs.ready = true;
+      setStatus("obsStatus", "Connected to OBS. Taking screenshots of source \"" + cfg.source + "\".", "ok");
+    } else if (m.op === 7) {
+      const p = obs.pending.get(m.d.requestId); if (!p) return;
+      obs.pending.delete(m.d.requestId);
+      if (m.d.requestStatus && m.d.requestStatus.result) p.resolve(m.d.responseData || {}); else p.reject(new Error((m.d.requestStatus && m.d.requestStatus.comment) || "request failed"));
+    }
+  };
+  ws.onclose = (ev) => {
+    obs.ws = null; obs.ready = false;
+    obs.pending.forEach((p) => p.reject(new Error("closed"))); obs.pending.clear();
+    if (!obs.wanted) return;
+    if (ev.code === 4009) { setStatus("obsStatus", "OBS rejected the password. Fix it above, then click Use OBS screenshots again.", "bad"); obs.wanted = false; return; }
+    setStatus("obsStatus", "Waiting for OBS (is it open, with the WebSocket server on?). Retrying...", "warn");
+    obsScheduleRetry();
+  };
+  ws.onerror = () => {};
+}
+function obsScheduleRetry() { clearTimeout(obs.retry); if (obs.wanted) obs.retry = setTimeout(obsConnect, 5000); }
+async function obsGrab() {
+  if (!obs.ready) return;
+  try {
+    const r = await obsRequest("GetSourceScreenshot", { sourceName: obsSettings().source, imageFormat: "png" });
+    if (r.imageData) {
+      obs.frames.push({ t: Date.now(), dataUrl: r.imageData });
+      while (obs.frames.length > FRAME_KEEP) obs.frames.shift();
+      if (!$("obsStatus").textContent.startsWith("Connected")) setStatus("obsStatus", "Connected to OBS. Taking screenshots of source \"" + obsSettings().source + "\".", "ok");
+    }
+  } catch (e) {
+    if (obs.ready && /source/i.test(e.message)) setStatus("obsStatus", "Connected, but OBS has no source named \"" + obsSettings().source + "\". Check the name above.", "warn");
+  }
+}
+function obsStart() {
+  saveObsSettings();
+  obs.wanted = true; obs.frames = [];
+  if (obs.ws) { try { obs.ws.close(); } catch {} }
+  obsConnect();
+  clearInterval(obs.timer); obs.timer = setInterval(obsGrab, 1500);
+  $("obsOn").disabled = true; $("obsOff").disabled = false;
+  try { localStorage.setItem("nhss-obs-on", "1"); } catch {}
+}
+function obsStop() {
+  obs.wanted = false; clearInterval(obs.timer); clearTimeout(obs.retry);
+  if (obs.ws) { try { obs.ws.close(); } catch {} }
+  obs.frames = [];
+  $("obsOn").disabled = false; $("obsOff").disabled = true;
+  setStatus("obsStatus", "OBS screenshots are off.");
+  try { localStorage.removeItem("nhss-obs-on"); } catch {}
+}
+function saveObsSettings() {
+  try { localStorage.setItem("nhss-obs", JSON.stringify({ url: $("obsUrl").value, pass: $("obsPass").value, source: $("obsSource").value })); } catch {}
+}
+function loadObsSettings() {
+  try {
+    const o = JSON.parse(localStorage.getItem("nhss-obs") || "null");
+    if (o) { $("obsUrl").value = o.url || $("obsUrl").value; if (o.pass) $("obsPass").value = o.pass; $("obsSource").value = o.source || $("obsSource").value; }
+    return localStorage.getItem("nhss-obs-on") === "1";
+  } catch { return false; }
+}
+function loadImage(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }); }
 
 // ---------- screenshots ----------
 async function pickWindow() {
@@ -257,6 +378,23 @@ async function grabFrame() {
 }
 async function frameBefore(t) {
   // Saving closes NetHack, so use the newest picture taken a moment before the save appeared.
+  if (obs.frames.length) {
+    let f = null;
+    for (const x of obs.frames) if (x.t <= t - 1500) f = x;
+    if (!f) f = obs.frames[0];
+    try {
+      const img = await loadImage(f.dataUrl);
+      const toPngFromImg = async (w) => {
+        const h = Math.round(img.naturalHeight * w / img.naturalWidth);
+        const c = document.createElement("canvas"); c.width = w; c.height = h;
+        c.getContext("2d").drawImage(img, 0, 0, w, h);
+        return await new Promise((res) => c.toBlob(res, "image/png"));
+      };
+      const full = await (await fetch(f.dataUrl)).blob();
+      const preview = img.naturalWidth > 1280 ? await toPngFromImg(1280) : full;
+      return { full, preview, width: img.naturalWidth, height: img.naturalHeight };
+    } catch {}
+  }
   let pick = null;
   for (const f of frames) if (f.t <= t - 1500) pick = f;
   if (!pick) pick = frames[0];
@@ -419,7 +557,7 @@ async function render() {
 async function ready() {
   const both = !!(saveDir && cpDir);
   $("snapNow").disabled = !both;
-  if (both) { await loadIndex(); primed = false; known.clear(); pending.clear(); render(); poll(); }
+  if (both) { await loadIndex(); await pruneMissing(); primed = false; known.clear(); pending.clear(); render(); poll(); }
 }
 async function pickSave() {
   try {
@@ -450,6 +588,9 @@ async function init() {
   $("pickSave").onclick = pickSave; $("pickCp").onclick = pickCp;
   $("pickWin").onclick = pickWindow; $("stopWin").onclick = stopWindow;
   $("snapNow").onclick = snapNow; $("reconnect").onclick = reconnect;
+  $("obsOn").onclick = obsStart; $("obsOff").onclick = obsStop;
+  ["obsUrl", "obsPass", "obsSource"].forEach((id) => ($(id).onchange = saveObsSettings));
+  if (loadObsSettings()) obsStart();
   const s = await idbGet("saveDir"), c = await idbGet("cpDir");
   if (s || c) {
     let auto = true;
@@ -459,6 +600,7 @@ async function init() {
     ready();
   } else render();
   setInterval(poll, POLL_MS);
+  window.addEventListener("focus", () => { if (saveDir && cpDir && !busy) pruneMissing(); });
   setInterval(grabFrame, FRAME_MS);
 }
 init();
