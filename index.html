@@ -28,7 +28,6 @@
   label { display:block; font-size:13px; color:var(--dim); margin:8px 0 4px; }
   .hint { font-size:12.5px; color:var(--dim); margin-top:6px; }
   code { font-family:Consolas, monospace; color:var(--green); }
-  #live { width:100%; max-height:180px; object-fit:contain; background:#000; border:1px solid var(--line); border-radius:6px; display:none; margin-top:8px; }
   #grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:14px; }
   .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; overflow:hidden; display:flex; flex-direction:column; }
   .card.latest { border-color:var(--green); }
@@ -59,7 +58,7 @@
 <body>
 <header>
   <h1>NetHack Savestates</h1>
-  <p>Checkpoints your NetHack save file every time you save, with a screenshot, so you can go back to any point and save-split a game segmented-speedrun style.</p>
+  <p>Checkpoints your NetHack save file every time you save, so you can go back to any point and save-split a game segmented-speedrun style.</p>
   <div class="links"><a href="https://davidfeuling.com/">&larr; davidfeuling.com</a> &nbsp;·&nbsp; <a href="https://github.com/DHFM91/nethack-savestates#readme" target="_blank" rel="noopener">README and source on GitHub</a></div>
 </header>
 <main>
@@ -94,24 +93,6 @@
       <button id="pickCp" class="primary">Choose checkpoint folder</button>
       <div class="status" id="cpStatus">Not chosen.</div>
       <div class="hint">Any empty folder that is not the save folder. Every checkpoint is a normal folder of files in here, so you can back it up or browse it yourself.</div>
-    </div>
-    <div class="panel">
-      <h2>3. Screenshots (optional)</h2>
-      <div class="hint" style="margin:0 0 6px"><b>Automatic, from OBS:</b> takes screenshots straight from your OBS capture source, with nothing to pick. Needs OBS open with its WebSocket server turned on (OBS: Tools &rarr; WebSocket Server Settings).</div>
-      <label for="obsSource">OBS source name</label>
-      <input type="text" id="obsSource" value="NetHack">
-      <label for="obsPass">OBS WebSocket password (blank if none)</label>
-      <input type="text" id="obsPass" value="" autocomplete="off">
-      <label for="obsUrl">OBS WebSocket address</label>
-      <input type="text" id="obsUrl" value="ws://127.0.0.1:4455">
-      <div style="margin-top:8px"><button id="obsOn" class="primary">Use OBS screenshots</button> <button id="obsOff" disabled>Turn off</button></div>
-      <div class="status" id="obsStatus">OBS screenshots are off.</div>
-      <div class="hint" style="margin:12px 0 6px"><b>Or pick manually:</b> choose a window or your entire screen. Picking <i>Entire Screen</i> keeps working when NetHack restarts.</div>
-      <button id="pickWin">Choose window or screen</button>
-      <button id="stopWin" disabled>Stop</button>
-      <div class="status" id="winStatus">Not capturing. Checkpoints will have no picture.</div>
-      <video id="live" muted playsinline></video>
-      <div class="hint">Each checkpoint keeps the picture from just before you saved, at full size (screenshot-full.png) plus a smaller preview. A picked window has to be picked again when NetHack restarts; OBS and Entire Screen do not.</div>
     </div>
   </div>
 
@@ -151,8 +132,6 @@
 const $ = (id) => document.getElementById(id);
 const POLL_MS = 1500;
 const STABLE_MS = 1200;
-const FRAME_MS = 1000;
-const FRAME_KEEP = 6;
 const INDEX_FILE = "savestates-index.json";
 
 let saveDir = null, cpDir = null;
@@ -161,7 +140,6 @@ let known = new Map();      // key -> {size, lastModified}
 let pending = new Map();    // key -> {size, lastModified, since}
 let primed = false;
 let busy = false;
-let stream = null, frames = [];
 let objectUrls = [];
 
 // ---------- small helpers ----------
@@ -251,165 +229,8 @@ async function pruneMissing() {
   }
 }
 
-// ---------- OBS screenshots (obs-websocket v5) ----------
-let obs = { ws: null, ready: false, wanted: false, nextId: 1, pending: new Map(), frames: [], timer: null, retry: null };
-function obsSettings() {
-  return { url: $("obsUrl").value.trim() || "ws://127.0.0.1:4455", pass: $("obsPass").value, source: $("obsSource").value.trim() || "NetHack" };
-}
-async function sha256b64(text) {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  let bin = ""; new Uint8Array(buf).forEach((b) => (bin += String.fromCharCode(b)));
-  return btoa(bin);
-}
-function obsRequest(type, data) {
-  return new Promise((resolve, reject) => {
-    if (!obs.ws || !obs.ready) return reject(new Error("not connected"));
-    const id = "r" + obs.nextId++;
-    obs.pending.set(id, { resolve, reject });
-    obs.ws.send(JSON.stringify({ op: 6, d: { requestType: type, requestId: id, requestData: data } }));
-    setTimeout(() => { if (obs.pending.has(id)) { obs.pending.delete(id); reject(new Error("timeout")); } }, 4000);
-  });
-}
-function obsConnect() {
-  if (obs.ws) return;
-  const cfg = obsSettings();
-  let ws;
-  try { ws = new WebSocket(cfg.url, "obswebsocket.json"); } catch (e) { setStatus("obsStatus", "Could not open " + cfg.url, "bad"); return obsScheduleRetry(); }
-  obs.ws = ws; obs.ready = false;
-  setStatus("obsStatus", "Connecting to OBS...", "warn");
-  ws.onmessage = async (ev) => {
-    let m; try { m = JSON.parse(ev.data); } catch { return; }
-    if (m.op === 0) {
-      const ident = { rpcVersion: 1, eventSubscriptions: 0 };
-      if (m.d.authentication) {
-        if (!cfg.pass) { setStatus("obsStatus", "OBS wants a password. Type it above, then click Use OBS screenshots again.", "bad"); obs.wanted = false; ws.close(); return; }
-        const secret = await sha256b64(cfg.pass + m.d.authentication.salt);
-        ident.authentication = await sha256b64(secret + m.d.authentication.challenge);
-      }
-      ws.send(JSON.stringify({ op: 1, d: ident }));
-    } else if (m.op === 2) {
-      obs.ready = true;
-      setStatus("obsStatus", "Connected to OBS. Taking screenshots of source \"" + cfg.source + "\".", "ok");
-    } else if (m.op === 7) {
-      const p = obs.pending.get(m.d.requestId); if (!p) return;
-      obs.pending.delete(m.d.requestId);
-      if (m.d.requestStatus && m.d.requestStatus.result) p.resolve(m.d.responseData || {}); else p.reject(new Error((m.d.requestStatus && m.d.requestStatus.comment) || "request failed"));
-    }
-  };
-  ws.onclose = (ev) => {
-    obs.ws = null; obs.ready = false;
-    obs.pending.forEach((p) => p.reject(new Error("closed"))); obs.pending.clear();
-    if (!obs.wanted) return;
-    if (ev.code === 4009) { setStatus("obsStatus", "OBS rejected the password. Fix it above, then click Use OBS screenshots again.", "bad"); obs.wanted = false; return; }
-    setStatus("obsStatus", "Waiting for OBS (is it open, with the WebSocket server on?). Retrying...", "warn");
-    obsScheduleRetry();
-  };
-  ws.onerror = () => {};
-}
-function obsScheduleRetry() { clearTimeout(obs.retry); if (obs.wanted) obs.retry = setTimeout(obsConnect, 5000); }
-async function obsGrab() {
-  if (!obs.ready) return;
-  try {
-    const r = await obsRequest("GetSourceScreenshot", { sourceName: obsSettings().source, imageFormat: "png" });
-    if (r.imageData) {
-      obs.frames.push({ t: Date.now(), dataUrl: r.imageData });
-      while (obs.frames.length > FRAME_KEEP) obs.frames.shift();
-      if (!$("obsStatus").textContent.startsWith("Connected")) setStatus("obsStatus", "Connected to OBS. Taking screenshots of source \"" + obsSettings().source + "\".", "ok");
-    }
-  } catch (e) {
-    if (obs.ready && /source/i.test(e.message)) setStatus("obsStatus", "Connected, but OBS has no source named \"" + obsSettings().source + "\". Check the name above.", "warn");
-  }
-}
-function obsStart() {
-  saveObsSettings();
-  obs.wanted = true; obs.frames = [];
-  if (obs.ws) { try { obs.ws.close(); } catch {} }
-  obsConnect();
-  clearInterval(obs.timer); obs.timer = setInterval(obsGrab, 1500);
-  $("obsOn").disabled = true; $("obsOff").disabled = false;
-  try { localStorage.setItem("nhss-obs-on", "1"); } catch {}
-}
-function obsStop() {
-  obs.wanted = false; clearInterval(obs.timer); clearTimeout(obs.retry);
-  if (obs.ws) { try { obs.ws.close(); } catch {} }
-  obs.frames = [];
-  $("obsOn").disabled = false; $("obsOff").disabled = true;
-  setStatus("obsStatus", "OBS screenshots are off.");
-  try { localStorage.removeItem("nhss-obs-on"); } catch {}
-}
-function saveObsSettings() {
-  try { localStorage.setItem("nhss-obs", JSON.stringify({ url: $("obsUrl").value, pass: $("obsPass").value, source: $("obsSource").value })); } catch {}
-}
-function loadObsSettings() {
-  try {
-    const o = JSON.parse(localStorage.getItem("nhss-obs") || "null");
-    if (o) { $("obsUrl").value = o.url || $("obsUrl").value; if (o.pass) $("obsPass").value = o.pass; $("obsSource").value = o.source || $("obsSource").value; }
-    return localStorage.getItem("nhss-obs-on") === "1";
-  } catch { return false; }
-}
-function loadImage(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }); }
-
-// ---------- screenshots ----------
-async function pickWindow() {
-  try {
-    stopWindow();
-    stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 2 }, audio: false });
-    const v = $("live"); v.srcObject = stream; v.style.display = "block"; await v.play();
-    const track = stream.getVideoTracks()[0];
-    track.addEventListener("ended", () => { stopWindow(); setStatus("winStatus", "Window closed. Choose it again after you relaunch NetHack.", "warn"); });
-    setStatus("winStatus", "Capturing: " + (track.label || "window"), "ok");
-    $("stopWin").disabled = false;
-  } catch (e) { setStatus("winStatus", "No window chosen.", "warn"); }
-}
-function stopWindow() {
-  if (stream) stream.getTracks().forEach((t) => t.stop());
-  stream = null; $("live").style.display = "none"; $("stopWin").disabled = true;
-  frames.forEach((f) => f.bmp.close && f.bmp.close()); frames = [];
-  setStatus("winStatus", "Not capturing. Checkpoints will have no picture.");
-}
-async function grabFrame() {
-  const v = $("live");
-  if (!stream || v.readyState < 2 || !v.videoWidth) return;
-  try {
-    const bmp = await createImageBitmap(v);
-    frames.push({ t: Date.now(), bmp });
-    while (frames.length > FRAME_KEEP) { const f = frames.shift(); f.bmp.close && f.bmp.close(); }
-  } catch {}
-}
-async function frameBefore(t) {
-  // Saving closes NetHack, so use the newest picture taken a moment before the save appeared.
-  if (obs.frames.length) {
-    let f = null;
-    for (const x of obs.frames) if (x.t <= t - 1500) f = x;
-    if (!f) f = obs.frames[0];
-    try {
-      const img = await loadImage(f.dataUrl);
-      const toPngFromImg = async (w) => {
-        const h = Math.round(img.naturalHeight * w / img.naturalWidth);
-        const c = document.createElement("canvas"); c.width = w; c.height = h;
-        c.getContext("2d").drawImage(img, 0, 0, w, h);
-        return await new Promise((res) => c.toBlob(res, "image/png"));
-      };
-      const full = await (await fetch(f.dataUrl)).blob();
-      const preview = img.naturalWidth > 1280 ? await toPngFromImg(1280) : full;
-      return { full, preview, width: img.naturalWidth, height: img.naturalHeight };
-    } catch {}
-  }
-  let pick = null;
-  for (const f of frames) if (f.t <= t - 1500) pick = f;
-  if (!pick) pick = frames[0];
-  if (!pick) return null;
-  const toPng = async (w) => {
-    const h = Math.round(pick.bmp.height * w / pick.bmp.width);
-    const c = document.createElement("canvas"); c.width = w; c.height = h;
-    c.getContext("2d").drawImage(pick.bmp, 0, 0, w, h);
-    return await new Promise((res) => c.toBlob(res, "image/png"));
-  };
-  // Full-size copy for thumbnails and video, plus a smaller preview for this page.
-  const full = await toPng(pick.bmp.width);
-  const preview = pick.bmp.width > 1280 ? await toPng(1280) : full;
-  return { full, preview, width: pick.bmp.width, height: pick.bmp.height };
-}
+// Screenshots were removed; checkpoints are save files only.
+async function frameBefore() { return null; }
 
 // ---------- checkpoints ----------
 async function makeCheckpoint(cand, file, reason, detectedAt) {
@@ -502,7 +323,7 @@ async function restore(cp) {
 }
 
 async function remove(cp) {
-  if (!confirm(`Delete checkpoint ${cp.num}? This removes its save copy and screenshot from the checkpoint folder.`)) return;
+  if (!confirm(`Delete checkpoint ${cp.num}? This removes its save copy from the checkpoint folder.`)) return;
   try { await cpDir.removeEntry(cp.folder, { recursive: true }); } catch {}
   index = index.filter((c) => c.id !== cp.id);
   await saveIndex(); render();
@@ -527,7 +348,7 @@ async function render() {
   for (const cp of sorted) {
     const card = document.createElement("div");
     card.className = "card" + (cp === sorted[0] ? " latest" : "");
-    let shotHtml = '<div class="noshot">no screenshot</div>';
+    let shotHtml = "";
     if (cp.hasShot) {
       try {
         const folder = await cpDir.getDirectoryHandle(cp.folder);
@@ -586,11 +407,7 @@ async function init() {
   try { const p = localStorage.getItem("nhss-pattern"); if (p) $("pattern").value = p; } catch {}
   $("pattern").onchange = () => { try { localStorage.setItem("nhss-pattern", $("pattern").value); } catch {} primed = false; known.clear(); };
   $("pickSave").onclick = pickSave; $("pickCp").onclick = pickCp;
-  $("pickWin").onclick = pickWindow; $("stopWin").onclick = stopWindow;
   $("snapNow").onclick = snapNow; $("reconnect").onclick = reconnect;
-  $("obsOn").onclick = obsStart; $("obsOff").onclick = obsStop;
-  ["obsUrl", "obsPass", "obsSource"].forEach((id) => ($(id).onchange = saveObsSettings));
-  if (loadObsSettings()) obsStart();
   const s = await idbGet("saveDir"), c = await idbGet("cpDir");
   if (s || c) {
     let auto = true;
@@ -601,7 +418,6 @@ async function init() {
   } else render();
   setInterval(poll, POLL_MS);
   window.addEventListener("focus", () => { if (saveDir && cpDir && !busy) pruneMissing(); });
-  setInterval(grabFrame, FRAME_MS);
 }
 init();
 </script>

@@ -1,6 +1,6 @@
 # NetHack Savestates
 
-A small, local, in-browser checkpoint tool for **NetHack 5.0**. Every time you save your game, it copies the save file into a numbered checkpoint, with a screenshot of the game window if you want one. Restore any checkpoint later to go back to that exact point. That lets you save-split a whole game, segmented-speedrun style, and see parts of NetHack you might never reach otherwise.
+A small, local, in-browser checkpoint tool for **NetHack 5.0**. Every time you save your game, it copies the save file into a numbered checkpoint. Restore any checkpoint later to go back to that exact point. That lets you save-split a whole game, segmented-speedrun style, and see parts of NetHack you might never reach otherwise.
 
 **Use it here:** https://davidfeuling.com/nethack-savestates/
 
@@ -9,7 +9,7 @@ A small, local, in-browser checkpoint tool for **NetHack 5.0**. Every time you s
 ## What you need
 
 - **Windows** with **NetHack 5.0** from [nethack.org](https://www.nethack.org/) (the zip version).
-- **Google Chrome** or **Microsoft Edge** on a computer. The tool uses the browser's folder access and window capture features, which Firefox and Safari don't support.
+- **Google Chrome** or **Microsoft Edge** on a computer. The tool uses the browser's folder access feature, which Firefox and Safari don't support.
 
 ## How it works
 
@@ -34,9 +34,6 @@ It's all plain files on your own computer, so you can browse, back up or delete 
    - Save the file. Not sure where things are? Run `NetHack.exe --showpaths` in a terminal in the NetHack folder.
 3. **Open the tool** at https://davidfeuling.com/nethack-savestates/ in Chrome or Edge. You can also download `index.html` from this repo and open it from your computer.
 4. Click **Choose save folder** and pick your Saves folder. Then click **Choose checkpoint folder** and pick your Checkpoints folder. Allow access when the browser asks. It remembers both next time; if it asks, click **Reconnect folders**.
-5. **Optional screenshots.** Each checkpoint can keep a screenshot. There are two ways to set this up:
-   - **Automatic, from OBS (recommended).** In OBS, open **Tools → WebSocket Server Settings**, tick **Enable WebSocket server**, and copy the password. On the page, type your NetHack capture source's name and the password, then click **Use OBS screenshots**. The page remembers this and reconnects by itself, so there's nothing to pick each session. Keep the NetHack source showing in OBS.
-   - **Manual.** Click **Choose window or screen**. A picked window has to be picked again each time NetHack restarts. Picking **Entire Screen** keeps working when NetHack restarts.
 
 ## Playing with checkpoints
 
@@ -44,7 +41,6 @@ It's all plain files on your own computer, so you can browse, back up or delete 
 - **To go back:** close NetHack first. Click **Restore** on a checkpoint, then start NetHack and enter the same character name.
 - **Nothing gets lost on restore.** If a different save is sitting in the save folder, the tool keeps a copy of it as its own checkpoint first.
 - **Deleting checkpoints:** use the **Delete** button on a card. If you delete `cp-...` folders in File Explorer instead, the page drops them from the list the next time it loads or you switch back to it.
-- **Screenshots:** each checkpoint keeps `screenshot-full.png` (full size) and `screenshot.png` (a smaller preview). The **Full size** button on a card opens the big one.
 
 ## Limits and known issues
 
