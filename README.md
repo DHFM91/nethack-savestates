@@ -40,7 +40,27 @@ It's all plain files on your own computer, so you can browse, back up or delete 
 - **To make a checkpoint:** press `S` in NetHack and confirm. NetHack saves and closes, and a new checkpoint card appears within a few seconds. You can type a note on each card, like "before Sokoban".
 - **To go back:** close NetHack first. Click **Restore** on a checkpoint, then start NetHack and enter the same character name.
 - **Nothing gets lost on restore.** If a different save is sitting in the save folder, the tool keeps a copy of it as its own checkpoint first.
-- **Deleting checkpoints:** use the **Delete** button on a card. If you delete `cp-...` folders in File Explorer instead, the page drops them from the list the next time it loads or you switch back to it.
+- **Deleting checkpoints:** use the **Delete** button on a card. It moves the checkpoint into a `_Recycle` folder inside your checkpoint folder rather than deleting it outright. If you delete `cp-...` folders in File Explorer instead, the page drops them from the list the next time it loads or you switch back to it.
+
+## Several characters and rosters
+
+NetHack keeps one save file per character name, so the tool checkpoints each character separately. The **Characters** panel lists every character it has seen, with its latest checkpoint.
+
+- **Roster checkpoints:** tick two or more characters and click **Make roster checkpoint**. It bundles each one's latest checkpoint into a single checkpoint, and restoring it puts all of their saves back at once. Each character is still its own separate game; a roster is just a bundle of saves.
+- **Checkpoint current saves now** makes one roster checkpoint if more than one save is sitting in the save folder.
+- The **Show** filter narrows the list to one character, or to rosters only.
+
+## Cleaning up old checkpoints
+
+The **Clean up** panel lets you delete many checkpoints at once, safely:
+
+- Tick checkpoints yourself, or set **Keep the newest N per character** and click **Select old ones**. That skips any checkpoint with a note.
+- **Delete selected** moves them to the `_Recycle` folder. **Put all back** undoes it; nothing is gone for good until you click **Empty recycle folder**.
+- The newest checkpoint of each character is always protected and can't be deleted.
+
+## Backups
+
+The **Backups** panel copies every checkpoint and every live save into a new dated folder (like `NetHack backup 2026-12-13 0830`) inside a backup folder you choose. The page remembers that folder. Pick one outside any cloud-sync folder if you want a separate local copy.
 
 ## Limits and known issues
 
@@ -48,6 +68,7 @@ It's all plain files on your own computer, so you can browse, back up or delete 
 - **The game must be closed before you restore.** If NetHack is running, it can overwrite the restored save when you next save.
 - **Save file names.** The tool looks for files whose names match `saved-game|\.sav$|savedgame`, which covers NetHack 5.0's `name.NetHack-saved-game`. The Watching panel lists every file in the save folder, with matches in green. If your save shows up grey, change the pattern box.
 - **It doesn't edit saves.** It only copies files around, so it can't change your character.
+- **Keep one tab open.** If two copies of the page are open, or you edit the checkpoint folder by hand while the page is open, reload the page before you save again so it picks up the current list.
 - **Mostly untested.** It has only been tried on Windows with NetHack 5.0 and Chrome. Other setups might not work.
 
 ## Files

@@ -44,6 +44,19 @@
   #toast { position:fixed; right:18px; bottom:18px; background:#12301f; border:1px solid var(--green); color:var(--text); padding:10px 14px; border-radius:8px; max-width:420px; display:none; z-index:9; }
   .empty { color:var(--dim); padding:30px; text-align:center; border:1px dashed var(--line); border-radius:8px; }
   .toolbar { display:flex; gap:10px; align-items:center; margin:6px 0 12px; flex-wrap:wrap; }
+  .toolbar h2 { margin:0 auto 0 0; font:600 16px Consolas, monospace; color:var(--green); }
+  #charPanel { margin: 16px 0; }
+  #charList { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 10px 0 12px; }
+  #charList label { display: flex; gap: 6px; align-items: center; }
+  #charList .sub { opacity: .65; font-size: 12px; }
+  .filter { margin-left: auto; margin-right: 8px; }
+  .tag { display: inline-block; padding: 1px 7px; border-radius: 9px; font-size: 11px; margin-left: 6px; background: #2f6f4a; color: #fff; }
+  #cleanPanel { margin: 16px 0; }
+  .cleanRow { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:10px; }
+  .cleanRow input[type=number] { width: 60px; }
+  .cleanRow .sub { opacity:.75; margin-right:auto; }
+  .pick { margin-left:auto; display:flex; gap:4px; align-items:center; font-size:12px; }
+  .card.picked { outline: 2px solid #d9534f; }
   .notice { background:#2a2108; border:1px solid #6b5418; color:#f3e3b5; border-radius:8px; padding:12px 16px; margin-bottom:16px; font-size:14px; }
   .notice b { color:#ffd166; }
   .setup ol { margin:6px 0 0; padding-left:20px; color:var(--text); font-size:14px; }
@@ -52,31 +65,14 @@
   header .links { margin-top:8px; font-size:13px; }
   header .links a, footer a { color:var(--green); }
   footer { padding:18px 24px 30px; color:var(--dim); font-size:13px; border-top:1px solid var(--line); }
-  .toolbar h2 { margin:0 auto 0 0; font:600 16px Consolas, monospace; color:var(--green); }
 </style>
 </head>
 <body>
 <header>
   <h1>NetHack Savestates</h1>
-  <p>Checkpoints your NetHack save file every time you save, so you can go back to any point and save-split a game segmented-speedrun style.</p>
-  <div class="links"><a href="https://davidfeuling.com/">&larr; davidfeuling.com</a> &nbsp;·&nbsp; <a href="https://github.com/DHFM91/nethack-savestates#readme" target="_blank" rel="noopener">README and source on GitHub</a></div>
+  <p>Checkpoints your NetHack save file every time you save, so you can go back to any point.</p>
 </header>
 <main>
-  <div class="notice">
-    <b>Heads up:</b> this is an unofficial hobby tool, vibecoded with AI-assisted coding and mostly untested. It is not affiliated with or endorsed by the NetHack DevTeam. It runs entirely in your browser on your own computer: nothing is uploaded, and your saves and checkpoints stay in folders you choose. It copies and overwrites save files, so keep your own backups. Use it at your own risk. It is meant for your own local single-player games only, not public servers or tournaments.
-  </div>
-
-  <div class="panel setup" style="margin-bottom:16px">
-    <h2>One-time setup (NetHack 5.0 on Windows)</h2>
-    <ol>
-      <li>Chrome and Edge will not let a web page open folders inside <code>AppData</code>, which is where NetHack 5.0 saves by default. So first point NetHack's saves at a normal folder. Make an empty folder, for example <code>C:\Games\NetHack Savestates\Saves</code>, and another next to it called <code>Checkpoints</code>.</li>
-      <li>Run NetHack once so it creates its system settings file, then open <code>C:\ProgramData\NetHack\5.0\sysconf</code> in Notepad (run Notepad as administrator if Windows will not let you save). Find the line <code>#SAVEDIR=...</code> and add this line under it, using your own Saves folder:
-        <pre class="line">SAVEDIR=C:\Games\NetHack Savestates\Saves</pre>
-        Save the file. Not sure where your files are? Run <code>NetHack.exe --showpaths</code>.</li>
-      <li>Start NetHack, play, and press <code>S</code> once so a save file shows up in the Saves folder.</li>
-      <li>On this page, choose the Saves folder as the save folder and the Checkpoints folder as the checkpoint folder. Chrome remembers them next time.</li>
-    </ol>
-  </div>
   <div id="unsupported" class="panel bad" style="display:none;margin-bottom:16px">
     This page needs Chrome or Microsoft Edge on a computer. Open it in one of those.
   </div>
@@ -115,10 +111,44 @@
     </div>
   </div>
 
+  <div class="panel" id="charPanel">
+    <h2>Characters</h2>
+    <div class="hint">Every character this page has seen, from its save file name. Tick the ones that you want to keep together, then click <b>Make roster checkpoint</b>. It copies each ticked character's latest checkpoint into one checkpoint, and restoring it puts all of their saves back at once. Each character is still its own separate game.</div>
+    <div id="charList"></div>
+    <button id="makeRoster" disabled>Make roster checkpoint</button>
+  </div>
+
   <div class="toolbar">
     <h2 id="countLabel">Checkpoints</h2>
-    <button id="snapNow" disabled>Checkpoint current save now</button>
+    <label class="filter">Show <select id="filter"><option value="">All</option><option value="__roster">Rosters only</option></select></label>
+    <button id="snapNow" disabled>Checkpoint current saves now</button>
     <button id="reconnect" style="display:none" class="primary">Reconnect folders</button>
+  </div>
+  <div class="panel" id="backupPanel">
+    <h2>Backups</h2>
+    <div class="hint">Your checkpoints live in the checkpoint folder you chose above, and the live saves in the save folder. Back up now copies both into a new dated folder (for example "NetHack backup 2026-12-13 0830") inside a backup folder you choose. Pick one outside any cloud-sync folder if you want a separate local copy.</div>
+    <div class="hint" style="margin-top:12px">The recycle folder isn't included.</div>
+    <div class="cleanRow">
+      <button id="pickBackup">Choose backup folder</button>
+      <span id="backupStatus" class="sub">No backup folder chosen.</span>
+      <button id="backupNow" class="primary" disabled>Back up now</button>
+    </div>
+  </div>
+
+  <div class="panel" id="cleanPanel">
+    <h2>Clean up</h2>
+    <div class="hint">Tick checkpoints to delete, or let the page pick old ones for you. Deleted checkpoints go to a <b>_Recycle</b> folder inside Checkpoints, so you can put them back until you empty it. The newest checkpoint of each character is always protected, and <b>Select old ones</b> skips any checkpoint that has a note.</div>
+    <div class="cleanRow">
+      <label>Keep the newest <input id="keepN" type="number" min="1" max="999" value="5"> per character (and rosters)</label>
+      <button id="selOld">Select old ones</button>
+      <button id="selNone">Clear selection</button>
+      <button id="delSel" class="danger" disabled>Delete selected</button>
+    </div>
+    <div class="cleanRow">
+      <span id="binLabel" class="sub">Recycle folder: empty</span>
+      <button id="binRestore" disabled>Put all back</button>
+      <button id="binEmpty" class="danger" disabled>Empty recycle folder</button>
+    </div>
   </div>
   <div id="grid"></div>
 </main>
@@ -232,9 +262,67 @@ async function pruneMissing() {
 // Screenshots were removed; checkpoints are save files only.
 async function frameBefore() { return null; }
 
+// ---------- characters ----------
+// A checkpoint holds one save file (older format) or several (a roster).
+function filesOf(cp) {
+  return cp.files && cp.files.length ? cp.files : [{ saveName: cp.saveName, relPath: cp.relPath, size: cp.size, savedAt: cp.savedAt }];
+}
+function charName(saveName) { return String(saveName).split(".")[0]; }
+function charsOf(cp) { return filesOf(cp).map((f) => charName(f.saveName)); }
+function allCharacters() {
+  const latest = new Map(); // name -> newest single-character checkpoint
+  for (const cp of index) {
+    if (filesOf(cp).length !== 1) continue;
+    const n = charName(filesOf(cp)[0].saveName);
+    if (!latest.has(n) || cp.num > latest.get(n).num) latest.set(n, cp);
+  }
+  return latest;
+}
+function getRosterPicks() { try { return new Set(JSON.parse(localStorage.getItem("nhss-roster") || "[]")); } catch { return new Set(); } }
+function setRosterPicks(set) { try { localStorage.setItem("nhss-roster", JSON.stringify([...set])); } catch {} }
+
 // ---------- checkpoints ----------
+// items: [{ path: [..., name], file: Blob }]
+async function makeMultiCheckpoint(items, reason) {
+  const id = newId();
+  const folder = await cpDir.getDirectoryHandle("cp-" + id, { create: true });
+  const files = [];
+  for (const it of items) {
+    const saveName = it.path[it.path.length - 1];
+    await writeFile(folder, saveName, it.file);
+    files.push({ saveName, relPath: it.path, size: it.file.size, savedAt: it.file.lastModified || id });
+  }
+  const num = index.reduce((m, c) => Math.max(m, c.num), 0) + 1;
+  index.push({ id, num, folder: "cp-" + id, saveName: files[0].saveName, relPath: files[0].relPath,
+    size: files.reduce((t, f) => t + f.size, 0), savedAt: files[0].savedAt, createdAt: id,
+    note: reason || "", hasShot: false, shotSize: "", files });
+  await saveIndex();
+  render();
+  toast("Roster checkpoint " + num + " saved: " + files.map((f) => charName(f.saveName)).join(", ") + ".");
+}
+
+async function makeRoster() {
+  const latest = allCharacters();
+  const picks = [...getRosterPicks()].filter((n) => latest.has(n));
+  if (picks.length < 2) { toast("Tick at least two characters first."); return; }
+  while (busy) await new Promise((r) => setTimeout(r, 100));
+  busy = true;
+  try {
+    const items = [];
+    for (const n of picks) {
+      const cp = latest.get(n), f = filesOf(cp)[0];
+      const folder = await cpDir.getDirectoryHandle(cp.folder);
+      items.push({ path: f.relPath, file: await (await folder.getFileHandle(f.saveName)).getFile() });
+    }
+    await makeMultiCheckpoint(items, "Roster: " + picks.map((n) => n + " #" + latest.get(n).num).join(", "));
+  } catch (e) { toast("Could not make the roster checkpoint: " + e.message, 7000); }
+  finally { busy = false; }
+}
+
+let lastId = 0;
+function newId() { lastId = Math.max(Date.now(), lastId + 1); return lastId; }
 async function makeCheckpoint(cand, file, reason, detectedAt) {
-  const id = Date.now();
+  const id = newId();
   const folder = await cpDir.getDirectoryHandle("cp-" + id, { create: true });
   const saveName = cand.path[cand.path.length - 1];
   await writeFile(folder, saveName, file);
@@ -294,39 +382,220 @@ async function snapNow() {
   const re = getPattern();
   const cands = (await listCandidates()).filter((c) => re.test(c.path[c.path.length - 1]));
   if (!cands.length) { toast("There is no save file right now. Press S in NetHack first."); return; }
-  for (const c of cands) { const f = await c.handle.getFile(); await makeCheckpoint(c, f, "Manual", Date.now()); known.set(c.path.join("/"), { size: f.size, lastModified: f.lastModified }); }
+  const items = [];
+  for (const c of cands) { const f = await c.handle.getFile(); items.push({ path: c.path, file: f }); known.set(c.path.join("/"), { size: f.size, lastModified: f.lastModified }); }
+  if (items.length === 1) await makeCheckpoint(cands[0], items[0].file, "Manual", Date.now());
+  else await makeMultiCheckpoint(items, "Manual");
 }
 
 async function restore(cp) {
-  if (!confirm(`Restore checkpoint ${cp.num}?\n\nClose NetHack completely before you continue. Then start NetHack and use the same character name to load it.`)) return;
+  const names = charsOf(cp).join(", ");
+  if (!confirm(`Restore checkpoint ${cp.num} (${names})?\n\nClose NetHack completely before you continue. Then start NetHack and enter the character name you want to play.`)) return;
   while (busy) await new Promise((r) => setTimeout(r, 100));
   busy = true;
   try {
     const folder = await cpDir.getDirectoryHandle(cp.folder);
-    const src = await (await folder.getFileHandle(cp.saveName)).getFile();
-    const targetDir = await dirFor(cp.relPath, true);
-    const targetName = cp.relPath[cp.relPath.length - 1];
-    // If a different save is sitting there, keep a copy of it first so nothing is lost.
-    try {
-      const existing = await (await targetDir.getFileHandle(targetName)).getFile();
-      if (existing.size > 0 && !(await sameBytes(existing, src))) {
-        await makeCheckpoint({ path: cp.relPath }, existing, "Backup made before restoring " + cp.num, Date.now());
-      }
-    } catch {}
-    await writeFile(targetDir, targetName, src);
-    const f = await (await targetDir.getFileHandle(targetName)).getFile();
-    known.set(cp.relPath.join("/"), { size: f.size, lastModified: f.lastModified });
-    pending.delete(cp.relPath.join("/"));
-    toast("Checkpoint " + cp.num + " restored. Start NetHack and enter the same name.", 6000);
+    for (const entry of filesOf(cp)) {
+      const src = await (await folder.getFileHandle(entry.saveName)).getFile();
+      const targetDir = await dirFor(entry.relPath, true);
+      const targetName = entry.relPath[entry.relPath.length - 1];
+      // If a different save is sitting there, keep a copy of it first so nothing is lost.
+      try {
+        const existing = await (await targetDir.getFileHandle(targetName)).getFile();
+        if (existing.size > 0 && !(await sameBytes(existing, src))) {
+          await makeCheckpoint({ path: entry.relPath }, existing, "Backup made before restoring " + cp.num, Date.now());
+        }
+      } catch {}
+      await writeFile(targetDir, targetName, src);
+      const f = await (await targetDir.getFileHandle(targetName)).getFile();
+      known.set(entry.relPath.join("/"), { size: f.size, lastModified: f.lastModified });
+      pending.delete(entry.relPath.join("/"));
+    }
+    toast("Checkpoint " + cp.num + " restored (" + names + "). Start NetHack and enter the name you want to play.", 6000);
   } catch (e) { toast("Restore failed: " + e.message, 7000); }
   finally { busy = false; }
 }
 
+// ---------- backups ----------
+let backupDir = null;
+async function copyText(t, what) {
+  try { await navigator.clipboard.writeText(t); toast(what + " path copied. Press Windows+E, click the address bar and paste."); }
+  catch { prompt("Copy this path:", t); }
+}
+function showBackupStatus(extra) {
+  $("backupStatus").textContent = backupDir ? "Backing up to: " + backupDir.name + (extra ? ". " + extra : "") : "No backup folder chosen.";
+  $("backupNow").disabled = !backupDir || !cpDir;
+}
+async function pickBackup() {
+  try {
+    backupDir = await window.showDirectoryPicker({ id: "nethack-backup", mode: "readwrite", startIn: "documents" });
+    await idbSet("backupDir", backupDir); showBackupStatus();
+  } catch (e) { if (e.name !== "AbortError") toast("Could not use that folder: " + e.message); }
+}
+async function restoreBackupHandle() {
+  try { backupDir = (await idbGet("backupDir")) || null; } catch { backupDir = null; }
+  showBackupStatus();
+}
+async function backupNow() {
+  if (!backupDir || !cpDir) return;
+  try {
+    if ((await backupDir.queryPermission({ mode: "readwrite" })) !== "granted" &&
+        (await backupDir.requestPermission({ mode: "readwrite" })) !== "granted") { toast("Permission to the backup folder was not given."); return; }
+  } catch {}
+  while (busy) await new Promise((r) => setTimeout(r, 100));
+  busy = true;
+  const p = (n) => String(n).padStart(2, "0"), d = new Date();
+  const name = `NetHack backup ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}${p(d.getMinutes())}`;
+  let cps = 0, saves = 0;
+  try {
+    const dest = await backupDir.getDirectoryHandle(name, { create: true });
+    const dCp = await dest.getDirectoryHandle("Checkpoints", { create: true });
+    for await (const [n, h] of cpDir.entries()) {
+      if (n === BIN) continue;
+      if (h.kind === "file") await writeFile(dCp, n, await h.getFile());
+      else { await copyDir(h, await dCp.getDirectoryHandle(n, { create: true })); cps++; }
+    }
+    if (saveDir) {
+      const dSv = await dest.getDirectoryHandle("Saves", { create: true });
+      for await (const [n, h] of saveDir.entries()) {
+        if (h.kind === "file") { await writeFile(dSv, n, await h.getFile()); saves++; }
+        else await copyDir(h, await dSv.getDirectoryHandle(n, { create: true }));
+      }
+    }
+    showBackupStatus(`Last backup: "${name}", ${cps} checkpoints and ${saves} save-folder files`);
+    toast(`Backed up ${cps} checkpoints and ${saves} save-folder files to "${name}".`, 6000);
+  } catch (e) { toast("Backup stopped: " + e.message, 7000); }
+  finally { busy = false; }
+}
+
+// ---------- clean up (recycle folder) ----------
+const BIN = "_Recycle", BIN_INDEX = "recycle-index.json";
+let picked = new Set();   // checkpoint ids ticked for deletion
+let binIndex = [];
+
+async function binDir() { return cpDir.getDirectoryHandle(BIN, { create: true }); }
+async function loadBin() {
+  try { const f = await (await (await binDir()).getFileHandle(BIN_INDEX)).getFile(); binIndex = JSON.parse(await f.text()); }
+  catch { binIndex = []; }
+}
+async function saveBin() { await writeFile(await binDir(), BIN_INDEX, JSON.stringify(binIndex, null, 2)); }
+async function copyDir(src, dst) {
+  for await (const [name, h] of src.entries()) {
+    if (h.kind === "file") await writeFile(dst, name, await h.getFile());
+    else await copyDir(h, await dst.getDirectoryHandle(name, { create: true }));
+  }
+}
+// The newest checkpoint of each character can't be deleted.
+function protectedIds() {
+  const ids = new Set();
+  for (const cp of allCharacters().values()) ids.add(cp.id);
+  return ids;
+}
+function updateCleanUi() {
+  const n = picked.size;
+  $("delSel").disabled = !n || !cpDir;
+  $("delSel").textContent = n ? `Delete selected (${n})` : "Delete selected";
+  $("binLabel").textContent = binIndex.length ? `Recycle folder: ${binIndex.length} checkpoint${binIndex.length === 1 ? "" : "s"}` : "Recycle folder: empty";
+  $("binRestore").disabled = !binIndex.length || !cpDir;
+  $("binEmpty").disabled = !binIndex.length || !cpDir;
+  $("selOld").disabled = !cpDir;
+  if (typeof showBackupStatus === "function") $("backupNow").disabled = !backupDir || !cpDir;
+}
+
+async function recycle(cps) {
+  while (busy) await new Promise((r) => setTimeout(r, 100));
+  busy = true;
+  let moved = 0;
+  try {
+    const bin = await binDir();
+    await loadBin();
+    const prot = protectedIds();
+    for (const cp of cps) {
+      if (prot.has(cp.id)) continue;
+      try {
+        const src = await cpDir.getDirectoryHandle(cp.folder);
+        await copyDir(src, await bin.getDirectoryHandle(cp.folder, { create: true }));
+        await cpDir.removeEntry(cp.folder, { recursive: true });
+      } catch (e) { if (e.name !== "NotFoundError") { toast("Stopped: could not move checkpoint " + cp.num + " (" + e.message + ").", 7000); break; } }
+      binIndex.push(cp);
+      index = index.filter((c) => c.id !== cp.id);
+      picked.delete(cp.id);
+      moved++;
+    }
+    await saveBin(); await saveIndex();
+  } finally { busy = false; }
+  render();
+  toast(moved + " checkpoint" + (moved === 1 ? "" : "s") + " moved to the recycle folder.");
+}
+
 async function remove(cp) {
-  if (!confirm(`Delete checkpoint ${cp.num}? This removes its save copy from the checkpoint folder.`)) return;
-  try { await cpDir.removeEntry(cp.folder, { recursive: true }); } catch {}
-  index = index.filter((c) => c.id !== cp.id);
-  await saveIndex(); render();
+  if (protectedIds().has(cp.id)) { toast("That's the newest checkpoint for " + charsOf(cp).join(", ") + ", so it's protected."); return; }
+  if (!confirm(`Delete checkpoint ${cp.num}?\n\nIt goes to the recycle folder, so you can put it back until you empty it.`)) return;
+  await recycle([cp]);
+}
+
+function selectOld() {
+  const keep = Math.max(1, parseInt($("keepN").value, 10) || 5);
+  const prot = protectedIds();
+  const groups = new Map();  // character name, or "roster", -> checkpoints newest first
+  for (const cp of [...index].sort((a, b) => b.num - a.num)) {
+    const key = filesOf(cp).length > 1 ? "\u0000roster" : charsOf(cp)[0];
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(cp);
+  }
+  picked = new Set();
+  for (const list of groups.values())
+    list.slice(keep).forEach((cp) => { if (!prot.has(cp.id) && !(cp.note || "").trim()) picked.add(cp.id); });
+  render();
+  toast(picked.size ? picked.size + " old checkpoint" + (picked.size === 1 ? "" : "s") + " selected. Check them, then click Delete selected." : "Nothing to select with that setting.");
+}
+
+async function deleteSelected() {
+  const cps = index.filter((c) => picked.has(c.id));
+  if (!cps.length) return;
+  const nums = cps.map((c) => "#" + c.num).sort((a, b) => a.slice(1) - b.slice(1));
+  const shown = nums.length > 12 ? nums.slice(0, 12).join(", ") + ` and ${nums.length - 12} more` : nums.join(", ");
+  if (!confirm(`Move ${cps.length} checkpoint${cps.length === 1 ? "" : "s"} to the recycle folder?\n\n${shown}\n\nYou can put them back until you empty the recycle folder.`)) return;
+  await recycle(cps);
+}
+
+async function restoreBin() {
+  while (busy) await new Promise((r) => setTimeout(r, 100));
+  busy = true;
+  let back = 0;
+  try {
+    const bin = await binDir();
+    await loadBin();
+    for (const cp of [...binIndex]) {
+      try {
+        const src = await bin.getDirectoryHandle(cp.folder);
+        await copyDir(src, await cpDir.getDirectoryHandle(cp.folder, { create: true }));
+        await bin.removeEntry(cp.folder, { recursive: true });
+      } catch (e) { if (e.name !== "NotFoundError") { toast("Stopped: could not put back checkpoint " + cp.num + " (" + e.message + ").", 7000); break; } }
+      if (!index.some((c) => c.id === cp.id)) index.push(cp);
+      binIndex = binIndex.filter((c) => c.id !== cp.id);
+      back++;
+    }
+    await saveBin(); await saveIndex();
+  } finally { busy = false; }
+  render();
+  toast(back + " checkpoint" + (back === 1 ? "" : "s") + " put back.");
+}
+
+async function emptyBin() {
+  await loadBin();
+  if (!binIndex.length) return;
+  if (!confirm(`Permanently delete the ${binIndex.length} checkpoint${binIndex.length === 1 ? "" : "s"} in the recycle folder?\n\nThis can't be undone.`)) return;
+  while (busy) await new Promise((r) => setTimeout(r, 100));
+  busy = true;
+  try {
+    const bin = await binDir();
+    for (const cp of binIndex) { try { await bin.removeEntry(cp.folder, { recursive: true }); } catch {} }
+    binIndex = [];
+    await saveBin();
+  } finally { busy = false; }
+  updateCleanUi();
+  toast("Recycle folder emptied.");
 }
 
 async function openFull(cp) {
@@ -343,8 +612,15 @@ async function render() {
   objectUrls.forEach(URL.revokeObjectURL); objectUrls = [];
   const grid = $("grid"); grid.innerHTML = "";
   $("countLabel").textContent = "Checkpoints (" + index.length + ")";
+  updateCleanUi();
   if (!index.length) { grid.innerHTML = '<div class="empty">No checkpoints yet. Press S in NetHack to save, and one will appear here.</div>'; return; }
-  const sorted = [...index].sort((a, b) => b.num - a.num);
+  renderCharacters();
+  const flt = $("filter").value;
+  const prot = protectedIds();
+  for (const id of [...picked]) if (prot.has(id) || !index.some((c) => c.id === id)) picked.delete(id);
+  updateCleanUi();
+  const sorted = [...index].sort((a, b) => b.num - a.num)
+    .filter((cp) => !flt || (flt === "__roster" ? filesOf(cp).length > 1 : charsOf(cp).includes(flt)));
   for (const cp of sorted) {
     const card = document.createElement("div");
     card.className = "card" + (cp === sorted[0] ? " latest" : "");
@@ -359,11 +635,14 @@ async function render() {
     }
     card.innerHTML = `${shotHtml}
       <div class="body">
-        <div class="top"><span class="num">#${cp.num}</span><span class="meta">${escapeHtml(fmtTime(cp.createdAt))}</span></div>
+        <div class="top"><span class="num">#${cp.num}</span>${filesOf(cp).length > 1 ? '<span class="tag">Roster (' + filesOf(cp).length + ')</span>' : ""}<span class="meta">${escapeHtml(fmtTime(cp.createdAt))}</span><label class="pick" title="${prot.has(cp.id) ? "Newest checkpoint for this character, so it can't be deleted" : "Select for deletion"}"><input type="checkbox"${picked.has(cp.id) ? " checked" : ""}${prot.has(cp.id) ? " disabled" : ""}>${prot.has(cp.id) ? "kept" : "select"}</label></div>
         <input type="text" placeholder="Add a note (e.g. before Sokoban)" value="${escapeHtml(cp.note || "")}">
-        <div class="meta">${escapeHtml(cp.saveName)} · ${fmtSize(cp.size)}${cp.shotSize ? " · " + cp.shotSize + " screenshot" : ""}</div>
+        <div class="meta">${filesOf(cp).map((f) => escapeHtml(charName(f.saveName)) + " " + fmtSize(f.size)).join(" + ")}${cp.shotSize ? " · " + cp.shotSize + " screenshot" : ""}</div>
         <div class="actions"><button class="primary">Restore</button>${cp.hasShot ? '<button class="full">Full size</button>' : ""}<button class="danger">Delete</button></div>
       </div>`;
+    if (picked.has(cp.id)) card.classList.add("picked");
+    const pick = card.querySelector(".pick input");
+    pick.onchange = () => { pick.checked ? picked.add(cp.id) : picked.delete(cp.id); card.classList.toggle("picked", pick.checked); updateCleanUi(); };
     card.querySelector("button.primary").onclick = () => restore(cp);
     card.querySelector("button.danger").onclick = () => remove(cp);
     const fullBtn = card.querySelector("button.full");
@@ -374,11 +653,35 @@ async function render() {
   }
 }
 
+function renderCharacters() {
+  const latest = allCharacters();
+  const picks = getRosterPicks();
+  const list = $("charList");
+  const names = [...latest.keys()].sort();
+  // keep the filter dropdown in step with the characters
+  const sel = $("filter"), cur = sel.value;
+  sel.innerHTML = '<option value="">All</option><option value="__roster">Rosters only</option>' +
+    names.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
+  sel.value = [...sel.options].some((o) => o.value === cur) ? cur : "";
+  if (!names.length) { list.innerHTML = '<div class="sub">No characters yet.</div>'; $("makeRoster").disabled = true; return; }
+  list.innerHTML = names.map((n) => {
+    const cp = latest.get(n);
+    return `<label><input type="checkbox" data-name="${escapeHtml(n)}"${picks.has(n) ? " checked" : ""}> <b>${escapeHtml(n)}</b> <span class="sub">latest #${cp.num}, ${escapeHtml(fmtTime(cp.createdAt))}</span></label>`;
+  }).join("");
+  list.querySelectorAll("input").forEach((box) => box.onchange = () => {
+    const p = getRosterPicks();
+    box.checked ? p.add(box.dataset.name) : p.delete(box.dataset.name);
+    setRosterPicks(p);
+    $("makeRoster").disabled = [...p].filter((n) => latest.has(n)).length < 2;
+  });
+  $("makeRoster").disabled = !cpDir || [...picks].filter((n) => latest.has(n)).length < 2;
+}
+
 // ---------- setup ----------
 async function ready() {
   const both = !!(saveDir && cpDir);
   $("snapNow").disabled = !both;
-  if (both) { await loadIndex(); await pruneMissing(); primed = false; known.clear(); pending.clear(); render(); poll(); }
+  if (both) { await loadIndex(); await loadBin(); await pruneMissing(); primed = false; known.clear(); pending.clear(); render(); poll(); }
 }
 async function pickSave() {
   try {
@@ -408,6 +711,12 @@ async function init() {
   $("pattern").onchange = () => { try { localStorage.setItem("nhss-pattern", $("pattern").value); } catch {} primed = false; known.clear(); };
   $("pickSave").onclick = pickSave; $("pickCp").onclick = pickCp;
   $("snapNow").onclick = snapNow; $("reconnect").onclick = reconnect;
+  $("makeRoster").onclick = makeRoster; $("filter").onchange = render;
+  $("pickBackup").onclick = pickBackup; $("backupNow").onclick = backupNow;
+  restoreBackupHandle();
+  $("selOld").onclick = selectOld; $("delSel").onclick = deleteSelected;
+  $("selNone").onclick = () => { picked = new Set(); render(); };
+  $("binRestore").onclick = restoreBin; $("binEmpty").onclick = emptyBin;
   const s = await idbGet("saveDir"), c = await idbGet("cpDir");
   if (s || c) {
     let auto = true;
