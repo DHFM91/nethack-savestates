@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NetHack Map Reader</title>
+<meta name="description" content="Reads a NetHack 5.0 save file and shows the full map of every level visited, where the stairs are, routes, and branch alarms. Local and offline. Unofficial.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 rx=%2210%22 fill=%22%23050a07%22/%3E%3Ctext x=%2232%22 y=%2246%22 font-family=%22monospace%22 font-size=%2244%22 font-weight=%22bold%22 text-anchor=%22middle%22 fill=%22%2346c86e%22%3E%3E%3C/text%3E%3C/svg%3E">
+<style>
+  :root { --bg:#0b0f0c; --panel:#121a14; --line:#22412b; --green:#4fd17a; --text:#d6e2d8; --dim:#7d8f82; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  header { padding:18px 24px 12px; border-bottom:1px solid var(--line); }
+  h1 { margin:0; font:700 26px Consolas, monospace; color:var(--green); }
+  header p { margin:4px 0 0; color:var(--dim); }
+  main { padding:16px 24px 40px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin-bottom:14px; }
+  .panel h2 { margin:0 0 8px; font:700 14px Consolas, monospace; letter-spacing:.08em; color:var(--green); text-transform:uppercase; }
+  .row { display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+  button, select, input[type=file]::file-selector-button { background:#1d6b3a; color:#fff; border:1px solid #2f8f52; border-radius:6px; padding:7px 12px; font:inherit; cursor:pointer; }
+  select { background:#0e1610; }
+  label { display:flex; gap:6px; align-items:center; }
+  table { border-collapse:collapse; width:100%; }
+  td, th { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--dim); font-weight:600; }
+  tr.lvl { cursor:pointer; }
+  tr.lvl:hover { background:#16241a; }
+  tr.cur td:first-child::before { content:"@ "; color:#fff; font-weight:700; }
+  .bad { color:#ff7a6b; font-weight:600; }
+  .ok { color:var(--green); }
+  .muted { color:var(--dim); }
+  #mapWrap { overflow-x:auto; }
+  canvas { display:block; background:#000; border-radius:6px; }
+  #notes { margin-top:10px; white-space:pre-line; }
+  .legend span { margin-right:16px; }
+  .err { color:#ff7a6b; white-space:pre-line; }
+  .notice { background:#2a2108; border:1px solid #6b5418; color:#f3e3b5; border-radius:8px; padding:12px 16px; margin-bottom:14px; font-size:14px; }
+  .notice b { color:#ffd166; }
+  header .links { margin-top:8px; font-size:13px; }
+  header .links a, footer a { color:var(--green); }
+  footer { padding:18px 24px 30px; color:var(--dim); font-size:13px; border-top:1px solid var(--line); }
+</style>
+</head>
+<body>
+<header>
+  <h1>NetHack Map Reader</h1>
+  <p>Reads a NetHack 5.0 save file (Windows, 64-bit) and shows the full map of every level the character has visited, where the stairs are, and a route to the stairs down. The save file is only read, never changed.</p>
+  <div class="links"><a href="https://davidfeuling.com/">&larr; davidfeuling.com</a> &nbsp;·&nbsp; <a href="./">NetHack Savestates</a> &nbsp;·&nbsp; <a href="https://github.com/DHFM91/nethack-savestates#nethack-map-reader" target="_blank" rel="noopener">README and source on GitHub</a></div>
+</header>
+<main>
+  <div class="notice">
+    <b>Heads up:</b> this is an unofficial hobby tool, vibecoded with AI-assisted coding and mostly untested. It is not affiliated with or endorsed by the NetHack DevTeam. It runs entirely in your browser: the save file is read on your own computer and never uploaded or changed. It shows the whole map, including parts your character hasn't seen, so it is a spoiler by design. It's meant for your own local single-player games only, not public servers or tournaments.
+  </div>
+  <div class="panel">
+    <h2>1. Open a save file</h2>
+    <div class="row">
+      <input type="file" id="file">
+      <span class="muted">Pick your character's <code>name.NetHack-saved-game</code> from NetHack's save folder, or any copy in a NetHack Savestates checkpoint folder. Save with S first: NetHack deletes the file while a game is loaded.</span>
+    </div>
+    <div id="err" class="err"></div>
+  </div>
+
+  <div class="panel" id="alarmPanel" style="display:none">
+    <h2>Alarms: branch and danger levels</h2>
+    <div class="muted" style="margin-bottom:8px">Read from this game's own dungeon layout, so the levels are exact for this character. Levels you haven't reached yet are included.</div>
+    <table id="alarms"><thead><tr><th>Dlvl</th><th>What</th><th>What to know</th></tr></thead><tbody></tbody></table>
+  </div>
+
+  <div class="panel" id="summaryPanel" style="display:none">
+    <h2>2. Levels visited</h2>
+    <div id="charLine" class="muted"></div>
+    <table id="levels"><thead><tr><th>Level</th><th>Level within branch</th><th>Upstairs</th><th>Downstairs</th><th>Explored</th><th>Alarm</th></tr></thead><tbody></tbody></table>
+    <p class="muted">Dlvl numbers match the Dlvl on NetHack's status line and its overview (Ctrl+O). This shows the game as of its last save, so save with S first to see where you are now. Click a level to see its map. "Not found yet" means the stairs exist on that level, but the character has never seen them.</p>
+  </div>
+
+  <div class="panel" id="mapPanel" style="display:none">
+    <h2 id="mapTitle">Map</h2>
+    <div class="row" style="margin-bottom:10px">
+      <label>Level <select id="levelSel"></select></label>
+      <label><input type="checkbox" id="showAll" checked> Show unexplored squares (dimmed)</label>
+      <label>Route from <select id="routeFrom"></select></label>
+      <label>to <select id="routeTo"></select></label>
+    </div>
+    <div class="legend muted"><span><b style="color:#3cc8ff">&lt;</b> upstairs</span><span><b style="color:#ff5a5a">&gt;</b> downstairs</span><span><b style="color:#fff">@</b> you</span><span><b style="color:#ffd84a">yellow</b> route</span><span><b style="color:#e65ae6">pink</b> secret door or corridor</span><span><b style="color:#dc8c28">+</b> closed door</span></div>
+    <div id="mapWrap"><canvas id="map"></canvas></div>
+    <div id="notes"></div>
+  </div>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const COLNO = 80, ROWNO = 21, CELL = 12;
+
+// Terrain types (rm.h)
+const T = { STONE:0, VWALL:1, HWALL:2, TLCORNER:3, TRCORNER:4, BLCORNER:5, BRCORNER:6, CROSSWALL:7, TUWALL:8, TDWALL:9, TLWALL:10, TRWALL:11, DBWALL:12,
+  TREE:13, SDOOR:14, SCORR:15, POOL:16, MOAT:17, WATER:18, DRAWBRIDGE_UP:19, LAVAPOOL:20, LAVAWALL:21, IRONBARS:22, DOOR:23, CORR:24, ROOM:25,
+  STAIRS:26, LADDER:27, FOUNTAIN:28, THRONE:29, SINK:30, GRAVE:31, ALTAR:32, ICE:33, DRAWBRIDGE_DOWN:34, AIR:35, CLOUD:36 };
+const WALKABLE = new Set([T.DOOR, T.CORR, T.ROOM, T.STAIRS, T.LADDER, T.FOUNTAIN, T.THRONE, T.SINK, T.GRAVE, T.ALTAR, T.ICE, T.DRAWBRIDGE_DOWN, T.AIR, T.CLOUD]);
+const SECRET = new Set([T.SDOOR, T.SCORR]);
+
+let save = null; // parsed result
+let current = null; // level being shown
+
+function i32(dv, o) { return dv.getInt32(o, true); }
+function i16(dv, o) { return dv.getInt16(o, true); }
+
+function parse(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf);
+  const text = new TextDecoder("latin1").decode(u8);
+
+  // --- character: name and position, found from the game's UUID ---
+  const um = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/.exec(text);
+  if (!um) throw new Error("This doesn't look like a NetHack 5.0 save (no game ID found).");
+  const youBase = um.index + 37 + 4 + 640 + 200 + 4 + 4;
+  const you = { x: i16(dv, youBase), y: i16(dv, youBase + 2), dnum: i16(dv, youBase + 24), dlevel: i16(dv, youBase + 26) };
+  const nm = /([A-Za-z0-9_ -]{1,31})\0([A-Z][a-z]{2})-([A-Z][a-z]{2})-([A-Z][a-z]{2})-([A-Z][a-z]{2})\0/.exec(text.slice(0, 400));
+  const who = nm ? `${nm[1]} (${nm[2]}-${nm[3]}-${nm[4]}-${nm[5]})` : "Unknown character";
+
+  // --- dungeon branches: name, first ledger number, depth of level 1 ---
+  const dungeons = [];
+  const dodAt = text.indexOf("The Dungeons of Doom");
+  if (dodAt < 0) throw new Error("Couldn't find the dungeon list in this save.");
+  const REC = 92;
+  for (let o = dodAt; o + REC <= u8.length; o += REC) {
+    let name = ""; for (let i = 0; i < 24 && u8[o + i]; i++) name += String.fromCharCode(u8[o + i]);
+    if (!/^[A-Za-z' ]{3,}$/.test(name)) break;
+    dungeons.push({ name, numLevels: i16(dv, o + 78), reached: i16(dv, o + 80), ledgerStart: i32(dv, o + 84), depthStart: i32(dv, o + 88) });
+  }
+  if (!dungeons.length || dungeons[0].numLevels <= 0 || dungeons[0].numLevels > 60) throw new Error("The dungeon list in this save has an unexpected layout.");
+  const dIdx = (re) => dungeons.findIndex((q) => re.test(q.name));
+  const depthOf = (dn, dl) => (dn >= 0 && dn < dungeons.length && dl > 0) ? dungeons[dn].depthStart + dl - 1 : null;
+
+  // --- special levels (dungeon topology), right after the dungeon list ---
+  const topo = {};
+  {
+    const t = dodAt + REC * dungeons.length;
+    const lv = (i) => ({ dnum: i16(dv, t + 4 * i), dlevel: i16(dv, t + 4 * i + 2) });
+    const planes = dIdx(/Elemental Planes/);
+    // Sanity check: the 20th entry is the Astral Plane, level 1 of the Elemental Planes.
+    if (planes >= 0 && lv(19).dnum === planes && lv(19).dlevel === 1) {
+      topo.oracle = lv(0); topo.bigroom = lv(1); topo.medusa = lv(3); topo.castle = lv(4); topo.valley = lv(5);
+      topo.wiz1 = lv(6); topo.sanctum = lv(14);
+      const q = t + 80 + 10; // after 20 levels and 5 branch numbers
+      topo.mineend = { dnum: i16(dv, q + 16), dlevel: i16(dv, q + 18) };
+      topo.sokoend = { dnum: i16(dv, q + 20), dlevel: i16(dv, q + 22) };
+    }
+  }
+
+  // --- branch connections: 32-byte records (id, type, end1, end2, end1 goes up?) ---
+  const branches = [];
+  {
+    const valid = (o) => {
+      if (o + 32 > u8.length) return null;
+      const id = i32(dv, o + 8), type = i32(dv, o + 12), d1 = i16(dv, o + 16), l1 = i16(dv, o + 18), d2 = i16(dv, o + 20), l2 = i16(dv, o + 22), up = u8[o + 24];
+      const okLev = (d, l) => d >= 0 && d < dungeons.length && l >= 1 && l <= dungeons[d].numLevels;
+      if (id < 0 || id > 30 || type < 0 || type > 3 || up > 1 || !okLev(d1, l1) || !okLev(d2, l2) || d1 === d2) return null;
+      return { type, from: { dnum: d1, dlevel: l1 }, to: { dnum: d2, dlevel: l2 }, up: !!up };
+    };
+    const t0 = dodAt + REC * dungeons.length;
+    let best = [];
+    for (let o = t0; o < t0 + 800; o++) {
+      const run = []; for (let k = o; ; k += 32) { const b = valid(k); if (!b) break; run.push(b); }
+      if (run.length > best.length) best = run;
+    }
+    branches.push(...best);
+  }
+
+
+  // --- level maps: 80x21 squares, 12 bytes each, after a -1 marker; the byte 5 before the marker is the level's ledger number ---
+  const levels = [];
+  for (let s = 4; s + COLNO * ROWNO * CELL <= u8.length; s++) {
+    if (u8[s - 4] !== 0xff || u8[s - 3] !== 0xff || u8[s - 2] !== 0xff || u8[s - 1] !== 0xff) continue;
+    let ok = true;
+    for (let i = 0; i < COLNO * ROWNO && ok; i += 7) {
+      const o = s + i * CELL, g = i32(dv, o);
+      if (g < 0 || g > 20000 || u8[o + 4] > 40 || u8[o + 6] || u8[o + 7]) ok = false;
+    }
+    if (!ok) continue;
+    const ledger = u8[s - 5];
+    const typ = new Uint8Array(COLNO * ROWNO), seen = new Uint8Array(COLNO * ROWNO), flags = new Uint8Array(COLNO * ROWNO);
+    for (let x = 0; x < COLNO; x++) for (let y = 0; y < ROWNO; y++) {
+      const k = x * ROWNO + y, o = s + k * CELL;
+      typ[k] = u8[o + 4]; seen[k] = u8[o + 5]; flags[k] = dv.getUint32(o + 8, true) & 31;
+    }
+    const d = dungeons.filter((q) => ledger > q.ledgerStart && ledger <= q.ledgerStart + q.numLevels).sort((a, b) => b.ledgerStart - a.ledgerStart)[0];
+    const dlevel = d ? ledger - d.ledgerStart : ledger;
+    levels.push({ mapEnd: s + COLNO * ROWNO * CELL, ledger, dungeon: d ? d.name : "Unknown branch", dnum: d ? dungeons.indexOf(d) : -1, dlevel, depth: d ? d.depthStart + dlevel - 1 : null, typ, seen, flags });
+    s += COLNO * ROWNO * CELL - 1;
+  }
+  if (!levels.length) throw new Error("No level maps were found in this save.");
+  levels.sort((a, b) => (a.dnum - b.dnum) || (a.dlevel - b.dlevel));
+  for (const L of levels) {
+    L.stairs = [];
+    for (let k = 0; k < COLNO * ROWNO; k++) if (L.typ[k] === T.STAIRS || L.typ[k] === T.LADDER) {
+      const dir = L.flags[k] === 1 ? "up" : L.flags[k] === 2 ? "down" : "?";
+      L.stairs.push({ x: Math.floor(k / ROWNO), y: k % ROWNO, dir, seen: !!L.seen[k], ladder: L.typ[k] === T.LADDER });
+    }
+    let tot = 0, sn = 0;
+    for (let k = 0; k < COLNO * ROWNO; k++) if (L.typ[k] !== T.STONE) { tot++; if (L.seen[k]) sn++; }
+    L.explored = tot ? Math.round(100 * sn / tot) : 0;
+    L.isCurrent = L.dnum === you.dnum && L.dlevel === you.dlevel;
+  }
+  // --- where each staircase leads: records of (x, y, dungeon, level, up) after each level's map ---
+  for (const L of levels) {
+    const end = L.mapEnd;
+    for (const st of L.stairs) {
+      for (let o = end; o < Math.min(u8.length - 12, end + 12000); o += 2) {
+        if (i16(dv, o) === st.x && i16(dv, o + 2) === st.y) {
+          const dn = i16(dv, o + 4), up = i16(dv, o + 8);
+          if (dn >= 0 && dn < dungeons.length && (up === 0 || up === 1) && (up === 1) === (st.dir === "up")) { st.toDnum = dn; break; }
+        }
+      }
+      if (st.toDnum !== undefined && st.toDnum !== L.dnum)
+        st.leadsTo = /Elemental Planes/.test(dungeons[st.toDnum].name) ? "the dungeon exit" : dungeons[st.toDnum].name;
+    }
+  }
+  return { who, you, dungeons, levels, topo, branches, depthOf };
+}
+
+// Alarms: levels where the path splits or something important waits.
+function buildAlarms(sv) {
+  const A = [];
+  const nameOf = (dn) => sv.dungeons[dn] ? sv.dungeons[dn].name.replace(/^The /, "") : "?";
+  const add = (dn, dl, title, text) => { const depth = sv.depthOf(dn, dl); if (depth) A.push({ dnum: dn, dlevel: dl, depth, title, text }); };
+  for (const b of sv.branches) {
+    const to = nameOf(b.to.dnum), d = b.from;
+    if (/Gnomish Mines/.test(to)) {
+      const end = sv.topo.mineend ? sv.depthOf(sv.topo.mineend.dnum, sv.topo.mineend.dlevel) : null;
+      add(d.dnum, d.dlevel, "Branch: Gnomish Mines", `This level has two down staircases. One leads into the Gnomish Mines, a side branch that dead-ends${end ? ` at Mines' End (Dlvl ${end})` : ""}. The other one continues the main dungeon.`);
+    } else if (/Sokoban/.test(to)) {
+      add(d.dnum, d.dlevel, "Branch: Sokoban", "This level has two UP staircases. The extra one leads up into Sokoban, a boulder-pushing puzzle branch with a prize at the top. The main path down is unaffected.");
+    } else if (/Quest/.test(to)) {
+      add(d.dnum, d.dlevel, "Branch: Quest portal", "A hidden magic portal to your Quest is somewhere on this level. Step on it to travel there; you need experience level 14 to be let in.");
+    } else if (/Gehennom/.test(to)) {
+      add(d.dnum, d.dlevel, "The Castle (way to Gehennom)", "This level has no stairs down. The way on to Gehennom is through the trapdoors at the back of the level.");
+    } else if (/Vlad/.test(to)) {
+      add(d.dnum, d.dlevel, "Branch: Vlad's Tower", "An extra up staircase on this level leads into Vlad's Tower.");
+    } else if (/Ludios/.test(to)) {
+      add(d.dnum, d.dlevel, "Branch: Fort Ludios portal", "A magic portal to Fort Ludios is hidden inside a closed vault on this level.");
+    }
+  }
+  const t = sv.topo;
+  if (t.oracle && t.oracle.dlevel) add(t.oracle.dnum, t.oracle.dlevel, "The Oracle", "The Oracle's level: a central room with fountains and centaur statues. Peaceful, and she sells advice for gold.");
+  if (t.bigroom && t.bigroom.dlevel) add(t.bigroom.dnum, t.bigroom.dlevel, "Big Room", "One huge lit room full of monsters.");
+  if (t.medusa && t.medusa.dlevel) add(t.medusa.dnum, t.medusa.dlevel, "Medusa", "Medusa's island. Her gaze turns you to stone unless you're blind (blindfold or towel) or have reflection, and you need a way across the water.");
+  if (t.castle && t.castle.dlevel && !A.some((x) => x.dnum === t.castle.dnum && x.dlevel === t.castle.dlevel)) add(t.castle.dnum, t.castle.dlevel, "The Castle", "No stairs down. The way on is the trapdoors at the back of the castle.");
+  return A.sort((a, b) => a.depth - b.depth || a.dnum - b.dnum);
+}
+function alarmsFor(L) { return (save.alarms || []).filter((a) => a.dnum === L.dnum && a.dlevel === L.dlevel); }
+
+const at = (L, x, y) => x * ROWNO + y;
+function route(L, from, to, allowSecret) {
+  const startK = at(L, from.x, from.y), goalK = at(L, to.x, to.y);
+  const prev = new Int32Array(COLNO * ROWNO).fill(-2); prev[startK] = -1;
+  const q = [startK];
+  const pass = (t) => WALKABLE.has(t) || (allowSecret && SECRET.has(t));
+  while (q.length) {
+    const c = q.shift(); if (c === goalK) break;
+    const cx = Math.floor(c / ROWNO), cy = c % ROWNO;
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      if (!dx && !dy) continue;
+      const nx = cx + dx, ny = cy + dy;
+      if (nx < 0 || ny < 0 || nx >= COLNO || ny >= ROWNO) continue;
+      const n = at(L, nx, ny);
+      if (prev[n] !== -2 || !pass(L.typ[n])) continue;
+      if (dx && dy && (L.typ[n] === T.DOOR || L.typ[c] === T.DOOR || SECRET.has(L.typ[n]) || SECRET.has(L.typ[c]))) continue; // no diagonal moves through doorways
+      prev[n] = c; q.push(n);
+    }
+  }
+  if (prev[goalK] === -2) return null;
+  const path = []; for (let k = goalK; k !== -1; k = prev[k]) path.push(k);
+  return path.reverse();
+}
+
+function glyph(L, k) {
+  const t = L.typ[k], f = L.flags[k];
+  switch (t) {
+    case T.STONE: return [" ", null];
+    case T.VWALL: case T.TLWALL: case T.TRWALL: return ["|", "#c8c8c8"];
+    case T.HWALL: case T.TLCORNER: case T.TRCORNER: case T.BLCORNER: case T.BRCORNER: case T.CROSSWALL: case T.TUWALL: case T.TDWALL: case T.DBWALL: return ["-", "#c8c8c8"];
+    case T.TREE: return ["#", "#3fa34d"];
+    case T.SDOOR: return ["+", "#e65ae6"];
+    case T.SCORR: return ["#", "#e65ae6"];
+    case T.POOL: case T.MOAT: case T.WATER: return ["}", "#3c7dff"];
+    case T.LAVAPOOL: case T.LAVAWALL: return ["}", "#ff4a2a"];
+    case T.IRONBARS: return ["#", "#4fd1d1"];
+    case T.DOOR: return (f & 12) ? ["+", "#dc8c28"] : (f & 2) ? ["'", "#dc8c28"] : [".", "#dc8c28"];
+    case T.CORR: return ["#", "#a8a8a8"];
+    case T.ROOM: return [".", "#c8c8c8"];
+    case T.STAIRS: case T.LADDER: return [f === 1 ? "<" : ">", "#ffffff"];
+    case T.FOUNTAIN: return ["{", "#3c7dff"];
+    case T.THRONE: return ["\\", "#ffd84a"];
+    case T.SINK: return ["#", "#c8c8c8"];
+    case T.GRAVE: return ["|", "#ffffff"];
+    case T.ALTAR: return ["_", "#c8c8c8"];
+    case T.ICE: return [".", "#9fe7ff"];
+    case T.DRAWBRIDGE_UP: case T.DRAWBRIDGE_DOWN: return ["#", "#b07a3c"];
+    case T.AIR: case T.CLOUD: return [".", "#9fb7ff"];
+    default: return ["?", "#888888"];
+  }
+}
+
+function draw() {
+  const L = current; if (!L) return;
+  const showAll = $("showAll").checked;
+  const cv = $("map"), ctx = cv.getContext("2d");
+  const cw = 13, lh = 24, pad = 10;
+  cv.width = COLNO * cw + pad * 2; cv.height = ROWNO * lh + pad * 2;
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.font = "bold 18px Consolas, 'DejaVu Sans Mono', monospace"; ctx.textBaseline = "top";
+
+  // route
+  const fromSel = $("routeFrom").value, toSel = $("routeTo").value;
+  const pts = { you: save.you, ...Object.fromEntries(L.stairs.map((s, i) => ["s" + i, s])) };
+  let path = null, usedSecret = false;
+  if (fromSel && toSel && pts[fromSel] && pts[toSel] && fromSel !== toSel) {
+    path = route(L, pts[fromSel], pts[toSel], false);
+    if (!path) { path = route(L, pts[fromSel], pts[toSel], true); usedSecret = !!path; }
+  }
+  const onPath = new Set(path || []);
+
+  for (let x = 0; x < COLNO; x++) for (let y = 0; y < ROWNO; y++) {
+    const k = at(L, x, y);
+    let [c, col] = glyph(L, k);
+    if (!col) continue;
+    const seen = !!L.seen[k];
+    if (!seen && !showAll && !onPath.has(k)) continue;
+    const px = pad + x * cw, py = pad + y * lh;
+    if (onPath.has(k) && L.typ[k] !== T.STAIRS) { ctx.fillStyle = "#7a6000"; ctx.fillRect(px, py + 2, cw, lh - 4); col = "#ffe27a"; }
+    if (L.typ[k] === T.STAIRS || L.typ[k] === T.LADDER) {
+      ctx.strokeStyle = L.flags[k] === 1 ? "#3cc8ff" : "#ff5a5a"; ctx.lineWidth = 2.5; ctx.strokeRect(px - 2, py + 1, cw + 3, lh - 2);
+    }
+    ctx.globalAlpha = seen || onPath.has(k) || SECRET.has(L.typ[k]) ? 1 : 0.35;
+    ctx.fillStyle = col; ctx.fillText(c, px + 1, py + 3);
+    ctx.globalAlpha = 1;
+  }
+  if (L.isCurrent) {
+    const px = pad + save.you.x * cw, py = pad + save.you.y * lh;
+    ctx.fillStyle = "#000"; ctx.fillRect(px, py + 2, cw, lh - 4);
+    ctx.fillStyle = "#fff"; ctx.fillText("@", px + 1, py + 3);
+  }
+
+  // notes
+  const notes = [];
+  for (const al of alarmsFor(L)) notes.push(`\u26A0 ${al.title}: ${al.text}`);
+  for (const st of L.stairs) if (st.leadsTo) notes.push(`The ${st.dir === "up" ? "upstairs <" : "downstairs >"} at ${st.x + 1},${st.y + 1} leads to ${st.leadsTo}.`);
+  const downs = L.stairs.filter((s) => s.dir === "down"), ups = L.stairs.filter((s) => s.dir === "up");
+  if (!downs.length) notes.push(`This level has no stairs down. ${/Mines/.test(L.dungeon) ? "It's the bottom of the Gnomish Mines, which is a dead end. To go deeper, climb back up to the Dungeons of Doom and use its stairs." : "If there's no way down, look for a trapdoor or hole, or dig down."}`);
+  for (const s of downs) if (!s.seen) notes.push(`The downstairs at column ${s.x + 1}, row ${s.y + 1} has never been seen.`);
+  if (fromSel && toSel && fromSel !== toSel) {
+    if (!path) notes.push("No walkable route was found between those points, even through secret doors. You may need to dig, or there may be a boulder or water in the way.");
+    else {
+      const unseen = path.filter((k) => !L.seen[k]).length;
+      const closed = path.filter((k) => L.typ[k] === T.DOOR && (L.flags[k] & 12)).length;
+      notes.push(`Route: ${path.length - 1} steps${unseen ? `, ${unseen} of them through unexplored squares` : ""}.`);
+      if (closed) notes.push(`It passes ${closed} closed door${closed === 1 ? "" : "s"}. Open with o, or kick with Ctrl+D if locked.`);
+      if (usedSecret) notes.push("This route needs a secret door or corridor (pink). Stand next to it and search with s a few times (for example 10s).");
+    }
+  }
+  if (L.typ.includes(T.THRONE)) notes.push("There's a throne (\\) on this level. Throne rooms are often full of monsters.");
+  $("notes").textContent = notes.join("\n");
+}
+
+function levelName(L) { return L.depth ? `${L.dungeon}, Dlvl ${L.depth}` : `${L.dungeon} ${L.dlevel}`; }
+
+function showLevel(i) {
+  current = save.levels[i];
+  $("levelSel").value = String(i);
+  $("mapTitle").textContent = `Map: ${levelName(current)}${current.isCurrent ? " (you are here)" : ""}`;
+  const opts = [];
+  if (current.isCurrent) opts.push(["you", "where you are (@)"]);
+  current.stairs.forEach((s, i2) => opts.push(["s" + i2, `${s.dir === "up" ? "upstairs <" : "downstairs >"}${s.leadsTo ? " to " + s.leadsTo.replace(/^The /, "") : ""} at ${s.x + 1},${s.y + 1}`]));
+  const fill = (sel, def) => { sel.innerHTML = opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join(""); if (def) sel.value = def; };
+  // Prefer stairs that stay in this branch, so the default route follows the main path.
+  const pick = (dir) => { const i = current.stairs.findIndex((s) => s.dir === dir && !s.leadsTo); return i >= 0 ? i : current.stairs.findIndex((s) => s.dir === dir); };
+  const up = pick("up"), down = pick("down");
+  fill($("routeFrom"), current.isCurrent ? "you" : up >= 0 ? "s" + up : "");
+  fill($("routeTo"), down >= 0 ? "s" + down : up >= 0 ? "s" + up : "");
+  if (!opts.length) { $("routeFrom").innerHTML = $("routeTo").innerHTML = "<option value=''>(no stairs)</option>"; }
+  $("mapPanel").style.display = "";
+  draw();
+}
+
+function renderAlarms() {
+  save.alarms = buildAlarms(save);
+  const tb = $("alarms").querySelector("tbody");
+  const reached = (a) => save.levels.some((l) => l.dnum === a.dnum && l.dlevel === a.dlevel);
+  tb.innerHTML = save.alarms.map((a) => `<tr><td>${a.depth}${reached(a) ? "" : ' <span class="muted">(not reached)</span>'}</td><td class="bad">&#9888; ${a.title}</td><td>${a.text}</td></tr>`).join("") ||
+    '<tr><td colspan="3" class="muted">No branch information found in this save.</td></tr>';
+  $("alarmPanel").style.display = "";
+}
+
+function renderSummary() {
+  $("charLine").textContent = `${save.who}. Now on ${save.levels.find((l) => l.isCurrent) ? levelName(save.levels.find((l) => l.isCurrent)) : "an unknown level"}.`;
+  const tb = $("levels").querySelector("tbody");
+  const stair = (L, dir) => {
+    const list = L.stairs.filter((s) => s.dir === dir);
+    if (!list.length) return dir === "down" ? '<span class="muted">none (dead end)</span>' : '<span class="muted">none</span>';
+    return list.map((s) => (s.seen ? '<span class="ok">found</span>' : '<span class="bad">not found yet</span>') + (s.leadsTo ? ` <span class="muted">(to ${s.leadsTo.replace(/^The /, "")})</span>` : "")).join(", ");
+  };
+  tb.innerHTML = save.levels.map((L, i) => `<tr class="lvl${L.isCurrent ? " cur" : ""}" data-i="${i}"><td>${levelName(L)}</td><td>${L.dlevel}</td><td>${stair(L, "up")}</td><td>${stair(L, "down")}</td><td>${L.explored}%</td><td>${alarmsFor(L).map((x) => '<span class="bad">&#9888; ' + x.title.replace(/^Branch: /, "") + "</span>").join(", ")}</td></tr>`).join("");
+  tb.querySelectorAll("tr").forEach((tr) => tr.onclick = () => { showLevel(+tr.dataset.i); $("mapPanel").scrollIntoView({ behavior: "smooth" }); });
+  $("levelSel").innerHTML = save.levels.map((L, i) => `<option value="${i}">${levelName(L)}</option>`).join("");
+  $("summaryPanel").style.display = "";
+}
+
+$("file").onchange = async () => {
+  $("err").textContent = "";
+  const f = $("file").files[0]; if (!f) return;
+  try {
+    save = parse(await f.arrayBuffer());
+    renderAlarms();
+    renderSummary();
+    showLevel(Math.max(0, save.levels.findIndex((l) => l.isCurrent)));
+  } catch (e) {
+    $("summaryPanel").style.display = $("mapPanel").style.display = $("alarmPanel").style.display = "none";
+    $("err").textContent = "Couldn't read this file: " + e.message + "\nThis reader is built for NetHack 5.0 saves from the Windows 64-bit version.";
+  }
+};
+$("levelSel").onchange = () => showLevel(+$("levelSel").value);
+$("showAll").onchange = draw; $("routeFrom").onchange = draw; $("routeTo").onchange = draw;
+</script>
+<footer>
+  NetHack Map Reader is an unofficial fan-made tool by David Feuling. NetHack is by the NetHack DevTeam (<a href="https://www.nethack.org/" target="_blank" rel="noopener">nethack.org</a>). Provided as is, with no warranty. <a href="https://davidfeuling.com/">davidfeuling.com</a>
+</footer>
+<script src="/visits.js" async></script>
+</body>
+</html>

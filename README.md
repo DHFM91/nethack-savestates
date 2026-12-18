@@ -71,9 +71,30 @@ The **Backups** panel copies every checkpoint and every live save into a new dat
 - **Keep one tab open.** If two copies of the page are open, or you edit the checkpoint folder by hand while the page is open, reload the page before you save again so it picks up the current list.
 - **Mostly untested.** It has only been tried on Windows with NetHack 5.0 and Chrome. Other setups might not work.
 
+## NetHack Map Reader
+
+This repo also has a second tool, **NetHack Map Reader**: a read-only viewer for the same save files.
+
+**Use it here:** https://davidfeuling.com/nethack-savestates/map-reader.html
+
+Open a character's `name.NetHack-saved-game` (from NetHack's save folder, or a copy in a checkpoint folder) and it shows:
+
+- **Every level the character has visited**, listed by Dlvl, with the full map of each. Squares the character hasn't seen yet are dimmed.
+- **Stairs**: which ones have been found, which haven't, where each leads, and a route from where you stand to the stairs down.
+- **Branch alarms**: a table of the levels where the dungeon branches or something big happens (Gnomish Mines, Oracle, Sokoban, Quest portal, Big Room, Medusa, the Castle and more). It's read from this game's own dungeon layout, so the levels are exact for this character, including ones not reached yet.
+
+Notes:
+
+- **It never changes the save.** It only reads it, entirely in your browser; nothing is uploaded.
+- **Save with `S` first.** NetHack deletes the save file while a game is loaded, so there's nothing to open mid-game.
+- **It's a spoiler.** It can show parts of levels your character hasn't explored.
+- **NetHack 5.0, Windows 64-bit saves only.** The save format changes between versions and builds, so other saves will likely fail to read.
+- Works in any modern browser, Firefox included, because it just opens one file.
+
 ## Files
 
-- `index.html`: the whole tool, a single self-contained page with no build step and no dependencies.
+- `index.html`: NetHack Savestates, a single self-contained page with no build step and no dependencies.
+- `map-reader.html`: NetHack Map Reader, also a single self-contained page.
 
 ## Credits
 
